@@ -133,7 +133,11 @@ export class OpenCodeAgent {
   }
 
   cancel(cause, options = {}) {
-    if (!options.keepInbox) this.inbox.clear()
+    // Отмена пользователем НЕ стирает очередь: его ответ подхватится сразу
+    // после прерывания (иначе пришлось бы отправлять сообщение заново).
+    // Полная очистка — только при закрытии агента (disposed).
+    const keepInbox = options.keepInbox === true || (cause?.kind === "user" && this.inbox.nextTurn.length > 0)
+    if (!keepInbox) this.inbox.clear()
     this.#maintenanceAbort?.abort(cause)
 
     const active = this.#activeTurn

@@ -34,6 +34,10 @@ const DEFAULTS = {
   streaming: true,
   cancelTimeoutMs: 10_000,
   startTimeoutMs: 45_000,
+  // ChatGPT-стиль: результаты генераций («Saved image: …») публикуются
+  // отдельным assistant/message с image-блоком — встроенный слот чата
+  // показывает картинку прямо в диалоге. false — прежнее поведение.
+  inlineImages: true,
 }
 
 /**
@@ -123,7 +127,9 @@ class OpenCodeBridge extends Service {
       this.log.warn(`OpenCode engine warm-up failed: ${error?.message ?? error}`),
     )
     this.client.subscribe((event) => {
-      const opencodeID = event?.data?.sessionID
+      // form.* события несут сессию в data.form.sessionID (не в data.sessionID) —
+      // без этого вопрос-инструмент движка не доезжает до агента и вешает ход.
+      const opencodeID = event?.data?.sessionID ?? event?.data?.form?.sessionID
       if (typeof opencodeID !== "string") return
       this.byOpenCode.get(opencodeID)?.handleEvent(event)
     })
