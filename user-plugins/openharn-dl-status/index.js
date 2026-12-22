@@ -36,13 +36,16 @@ export function apply(ctx) {
   }
 
   const KEEP_MS = 20000; // сколько показывать завершённый процесс
-  const state = new Map(); // id -> {id, command, status, exit, startedAt, exitedAt}
+  const state = new Map(); // id -> {id, sessionID, command, status, exit, startedAt, exitedAt}
 
-  const remember = (info) => {
+  const remember = (info, sessionID) => {
     if (!info || typeof info.id !== 'string' || info.id === '') return;
     const prev = state.get(info.id);
     state.set(info.id, {
       id: info.id,
+      // Сессия процесса: из metadata (shell.created) или события (session.shell.*).
+      // Глобальные (вне сессий) процессы не показываем в чатах вовсе.
+      sessionID: (info.metadata && info.metadata.sessionID) || sessionID || prev?.sessionID || null,
       status: typeof info.status === 'string' ? info.status : 'running',
       command: typeof info.command === 'string' ? info.command : '',
       startedAt: prev?.startedAt ?? Date.now(),
@@ -62,8 +65,8 @@ export function apply(ctx) {
 
   const unsubscribe = client.subscribe((event) => {
     const type = event?.type;
-    if (type === 'shell.created') remember(event.data?.info);
-    else if (type === 'session.shell.started') remember(event.data?.shell);
+    if (type === 'shell.created') remember(event.data?.info, event.data?.sessionID);
+    else if (type === 'session.shell.started') remember(event.data?.shell, event.data?.sessionID);
     else if (type === 'shell.exited') finish(event.data, event.data?.exit);
     else if (type === 'session.shell.ended') finish(event.data?.shell, event.data?.shell?.exit);
   });
@@ -86,6 +89,7 @@ export function apply(ctx) {
         }
         list.push({
           id: item.id,
+          sessionID: item.sessionID,
           status: item.status,
           command: item.command,
           exit: item.exit,

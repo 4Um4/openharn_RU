@@ -9,11 +9,12 @@
  * openharn-image-view: авторизация у клиента уже есть, своя не нужна.
  *
  * Поведение:
- *  - нет фоновых процессов, чат закрыт или API недоступен — полоса скрыта,
- *    никаких ошибок юзеру не показываем;
- *  - проценты не распознались — показываем просто время и анимацию;
- *  - позиция считается как у openharn-bg-wait (над data-composer-seat),
- *    но на 40px выше, чтобы не пересекаться с его чипом «⏳ Фоновая задача».
+ *  - полоса живёт в слоте conversation.composer.dock (scope: session): в потоке
+ *    под карточкой композера конкретного чата — текст не перекрывается, чужие
+ *    процессы (другие сессии, глобальные вне сессий) не показываются;
+ *  - нет процессов в ЭТОМ чате, нет sessionId или API недоступен — полоса
+ *    скрыта, никаких ошибок юзеру не показываем;
+ *  - проценты не распознались — показываем просто время и анимацию.
  *
  * Загружается системой клиентских модулей DSH (window.__ModuleLoader__).
  */
@@ -28,11 +29,10 @@ window.__ModuleLoader__.load({
     var POLL_MS = 1500;        // период опроса api/dl-status (прокси на движок через серверную часть плагина)
     var FETCH_TIMEOUT = 5000;  // таймаут одного запроса
     var MAX_ROWS = 3;          // сколько процессов показывать целиком
-    var BOTTOM_OFFSET = 52;    // выше чипа openharn-bg-wait (~48px)
 
-    // Стиль полосы — в духе чипа bg-wait (те же переменные темы).
+    // Стиль полосы: ОБЫЧНЫЙ БЛОК В ПОТОКЕ дока композера (слот
+    // conversation.composer.dock) — не перекрывает текст чата.
     var STRIP = {
-      position: 'fixed',
       display: 'flex',
       flexDirection: 'column',
       gap: 4,
@@ -42,11 +42,9 @@ window.__ModuleLoader__.load({
       color: 'var(--dsw-alias-label-primary, #e5e7eb)',
       fontSize: 12,
       lineHeight: 1.35,
-      boxShadow: 'var(--dsw-elevation-panel, 0 2px 12px rgba(0, 0, 0, 0.35))',
       border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
-      zIndex: 7,
-      pointerEvents: 'none',
       maxWidth: 640,
+      marginBottom: 6,
     };
     var ROW = { display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', overflow: 'hidden' };
     var CMD = { overflow: 'hidden', textOverflow: 'ellipsis' };
@@ -102,9 +100,10 @@ window.__ModuleLoader__.load({
         if (id === '' || status === '') continue;
         out.push({
           id: id,
+          sessionID: typeof raw.sessionID === 'string' ? raw.sessionID : null,
           status: status,
           command: typeof raw.command === 'string' ? raw.command : '',
-          started: typeof time.started === 'number' ? time.started : null,
+          started: typeof raw.startedAt === 'number' ? raw.startedAt : (typeof time.started === 'number' ? time.started : null),
         });
       }
       return out;
@@ -166,49 +165,28 @@ window.__ModuleLoader__.load({
      * Полоса загрузок: опрос движка + позиция над композером.
      * Показывается только в открытом чате при живых фоновых процессах.
      */
-    function DlStrip() {
-      var state = React.useState({ running: [], style: null });
+    function DlStrip(props) {
+      var state = React.useState({ running: [], hidden: false });
       var cur = state[0], setCur = state[1];
       var seenAtRef = React.useRef({});  // id -> когда впервые увидели (для таймера)
       var pctRef = React.useRef({});     // id -> последние распознанные проценты
 
+      // Сессия текущего чата: слот scope=session, sessionId приходит в props.
+      var sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : null;
+
       React.useEffect(function () {
         var alive = true;
 
-        var position = function () {
-          var column = document.querySelector('[data-chat-flow]');
-          if (column === null) return null; // чат закрыт
-          var scroller = column.closest('[data-conversation-scroll]') || column.parentElement;
-          if (scroller === null || scroller === undefined) return null;
-          var rect = scroller.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return null;
-          // Клуранс композера — с фрейма чата (как в bg-wait).
-          var clearance = 0;
-          var frame = column.parentElement !== null && column.parentElement.parentElement !== null
-            ? column.parentElement.parentElement.parentElement : null;
-          if (frame !== null) {
-            var raw = getComputedStyle(frame).getPropertyValue('--dsh-composer-side-clearance');
-            var n = parseFloat(raw);
-            if (isFinite(n)) clearance = n;
-          }
-          var bottom = 96 + BOTTOM_OFFSET;
-          var seat = document.querySelector('[data-composer-seat]');
-          if (seat !== null) {
-            var seatRect = seat.getBoundingClientRect();
-            if (seatRect.top > 0 && seatRect.top < window.innerHeight) {
-              bottom = window.innerHeight - seatRect.top + 8 + BOTTOM_OFFSET;
-            }
-          }
-          return { left: Math.round(rect.left + 16 + clearance) + 'px', bottom: Math.round(bottom) + 'px' };
-        };
-
         var poll = function () {
+          if (sessionId === null) return; // нет сессии чата — полосу не показываем
           getJson(apiUrl('dl-status')).then(function (json) {
             if (!alive) return;
             var all = normalizeShells(json);
+            // ТОЛЬКО процессы этого чата: процессы других сессий (и глобальные
+            // вне сессий) в чужом чате не показываем — полоса привязана к чату.
             var running = [];
             for (var i = 0; i < all.length; i++) {
-              if (all[i].status === 'running') running.push(all[i]);
+              if (all[i].status === 'running' && all[i].sessionID === sessionId) running.push(all[i]);
             }
             // Память по исчезнувшим процессам чистим, чтобы не росла.
             var idsNow = {};
@@ -231,23 +209,20 @@ window.__ModuleLoader__.load({
             });
             chain.then(function () {
               if (!alive) return;
-              // Обновляем всегда: таймер «висит» в выводе, перерисовка дешёвая.
-              setCur({ running: running, style: position() });
+              setCur({ running: running, hidden: sessionId === null });
             });
           });
         };
 
         poll();
         var timer = window.setInterval(poll, POLL_MS);
-        window.addEventListener('resize', poll);
         return function () {
           alive = false;
           window.clearInterval(timer);
-          window.removeEventListener('resize', poll);
         };
-      }, []);
+      }, [sessionId]);
 
-      if (cur.running.length === 0 || cur.style === null) return null;
+      if (sessionId === null || cur.running.length === 0) return null;
       var now = Date.now();
       var rows = [];
       var shown = cur.running.slice(0, MAX_ROWS);
@@ -278,19 +253,24 @@ window.__ModuleLoader__.load({
         rows.push(React.createElement('div', { key: 'more', style: Object.assign({}, ROW, DIM) },
           '… и ещё ' + (cur.running.length - MAX_ROWS)));
       }
-      return React.createElement('div', { style: Object.assign({}, STRIP, cur.style) }, rows);
+      return React.createElement('div', { style: STRIP }, rows);
     }
 
     /**
-     * Экспортируемый cordis-плагин: запись в list-слоте shell.overlay
-     * (аддитивная — не затеняет чужие записи и не затеняется ими).
+     * Экспортируемый cordis-плагин: запись в list-слоте conversation.composer.dock
+     * (scope: session — компонент живёт в контексте конкретного чата и получает
+     * sessionId; рендер в потоке дока, ниже карточки композера — текст не
+     * перекрывается, чужие процессы не показываются).
      */
     var plugin = {
       name: 'openharn-dl-status',
       inject: ['slots'],
       apply: function (ctx) {
-        ctx.slots.inject('shell.overlay', function () {
-          return ctx.slots.register({ name: 'shell.overlay', id: 'openharn-dl-status' }, DlStrip);
+        ctx.slots.inject('conversation.composer.dock', function () {
+          return ctx.slots.register(
+            { name: 'conversation.composer.dock', id: 'openharn-dl-status', order: 20 },
+            function (props) { return DlStrip(props); },
+          );
         });
       }
     };
