@@ -1,9 +1,9 @@
-/**
+﻿/**
  * Клиентская часть плагина openharn-dl-status.
  *
  * Назначение: полоса «↓ команда… 45% (2м07с)» над композером, пока у движка
  * есть фоновые процессы (агент что-то качает в фоне). Данные — опросом API
- * движка: GET api/shell (список фоновых процессов) и GET api/shell/{id}/output
+ * движка: GET api/dl-status (список фоновых процессов) и GET api/dl-status/output?id=
  * (вывод процесса, из него берём проценты загрузчиков вида curl/aria2).
  * Относительный URL от document.baseURI — тот же приём, что у api/file в
  * openharn-image-view: авторизация у клиента уже есть, своя не нужна.
@@ -25,7 +25,7 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
     var React = require('react');
 
-    var POLL_MS = 1500;        // период опроса api/shell
+    var POLL_MS = 1500;        // период опроса api/dl-status (прокси на движок через серверную часть плагина)
     var FETCH_TIMEOUT = 5000;  // таймаут одного запроса
     var MAX_ROWS = 3;          // сколько процессов показывать целиком
     var BOTTOM_OFFSET = 52;    // выше чипа openharn-bg-wait (~48px)
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Нормализация ответа api/shell: допускаем массив или объект-обёртку,
+     * Нормализация ответа api/dl-status: допускаем массив или объект-обёртку,
      * неизвестные поля игнорируем — движок может менять формат.
      * @returns {Array<{id: string, status: string, command: string, started: number|null}>}
      */
@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
         };
 
         var poll = function () {
-          getJson(apiUrl('shell')).then(function (json) {
+          getJson(apiUrl('dl-status')).then(function (json) {
             if (!alive) return;
             var all = normalizeShells(json);
             var running = [];
@@ -221,7 +221,7 @@ window.__ModuleLoader__.load({
             running.forEach(function (shell) {
               chain = chain.then(function () {
                 if (!alive || !shell.id) return null;
-                return getJson(apiUrl('shell/' + encodeURIComponent(shell.id) + '/output')).then(function (out) {
+                return getJson(apiUrl('dl-status/output?id=' + encodeURIComponent(shell.id))).then(function (out) {
                   if (!alive) return null;
                   var pct = percentFromOutput(out);
                   if (pct !== null) pctRef.current[shell.id] = pct;
@@ -300,3 +300,5 @@ window.__ModuleLoader__.load({
     return module.exports;
   }
 });
+
+

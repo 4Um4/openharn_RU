@@ -9,10 +9,28 @@
 import { createScope } from "@deepseek-ai/dsh-scope"
 import { agentEvents, AgentModel } from "@deepseek-ai/dsh-agent"
 import { createAssistantMessage, createToolResultMessage } from "@deepseek-ai/dsh-llm"
+import { readFileSync } from "node:fs"
 import { DurableInbox } from "./inbox.js"
 import { describeOf } from "./vision.js"
 
 const MAX_TITLE = 80
+
+/** mediaType по расширению результата генерации (для inline-картинок). */
+const IMAGE_MEDIA_TYPES = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".avif": "image/avif",
+}
+
+function imageMediaTypeOf(path) {
+  const dot = String(path).lastIndexOf(".")
+  const ext = dot === -1 ? "" : String(path).slice(dot).toLowerCase()
+  return IMAGE_MEDIA_TYPES[ext] ?? "image/png"
+}
 
 export class OpenCodeAgent {
   #baseCtx
@@ -40,6 +58,7 @@ export class OpenCodeAgent {
   #streamRevision = 0
   #status = "idle"
   #disposed = false
+  #openForm = null
 
   constructor({ baseCtx, session, options, modelReader, inboxReader, config, client, log, links, onBound }) {
     this.#baseCtx = baseCtx
@@ -92,6 +111,19 @@ export class OpenCodeAgent {
   }
 
   send(message, target, wakeup) {
+    // Пока движок ждёт ответ на вопрос (form kind="question"), сообщение
+    // пользователя — это ОТВЕТ: уходит в форму, ход продолжается сам.
+    // В очередь не ставим — иначе дедлок (ход открыт, inbox подмешается
+    // только после закрытия хода).
+    if (this.#openForm !== null) {
+      void this.#answerOpenForm(message).catch((error) => {
+        this.#log.warn(`question answer failed for ${this.id}: ${error?.stack ?? error}`)
+        // Ответ не прошёл — сообщение вернём в очередь, чтобы не потерять.
+        this.inbox.append(target, message)
+        if (wakeup) this.#wake()
+      })
+      return
+    }
     this.inbox.append(target, message)
     if (wakeup) this.#wake()
   }
@@ -196,6 +228,18 @@ export class OpenCodeAgent {
 
     if (type === "permission.asked" || type === "permission.v2.asked") {
       await this.#onPermissionAsked(data)
+      return
+    }
+
+    // Вопрос движка (инструмент question): движок ставит ход на паузу и ждёт
+    // ответ через форму. Показываем вопрос в чате и ждём сообщение пользователя —
+    // send() перехватит его и ответит формой (см. #answerOpenForm).
+    if (type === "form.created") {
+      this.#onFormCreated(event?.data)
+      return
+    }
+    if (type === "form.replied" || type === "form.cancelled") {
+      if (this.#openForm !== null && event?.data?.id === this.#openForm.formID) this.#openForm = null
       return
     }
 
@@ -381,6 +425,70 @@ export class OpenCodeAgent {
   }
 
   // ── turn driving ─────────────────────────────────────────────────────────
+
+  /**
+   * Вопрос движка (инструмент question): движок создал форму и стоит на паузе.
+   * Печатаем вопрос в чат видимым сообщением ассистента — с опциями, если есть.
+   * Ответ придёт как обычное сообщение пользователя (send() перехватит).
+   */
+  #onFormCreated(data) {
+    const form = data?.form
+    if (!form || form?.metadata?.kind !== "question") return
+    if (form.sessionID !== undefined && form.sessionID !== this.#ocSessionId) return
+    const fields = Array.isArray(form.fields) ? form.fields : []
+    if (fields.length === 0) return
+    this.#openForm = { formID: form.id, sessionID: form.sessionID ?? this.#ocSessionId, fields, key: fields[0]?.key }
+    // Текст вопроса — по-человечески: заголовок, пояснение, варианты.
+    const lines = []
+    for (const field of fields) {
+      const question = field.description || field.title || ""
+      if (question) lines.push(question)
+      const options = Array.isArray(field.options) ? field.options : []
+      if (options.length > 0) {
+        lines.push(options.map((o) => "• " + (o.label ?? o.value ?? "")).join("\n"))
+      }
+    }
+    const text = ["⏸ **Пауза — вопрос:**", ...lines, "", "_Ответь обычным сообщением — работа продолжится._"].join("\n")
+    try {
+      const message = createAssistantMessage({
+        content: [{ type: "text", text }],
+        source: { provider: this.#config.provider, model: this.#config.model },
+      })
+      this.session.append(
+        "assistant/message",
+        { turn: this.#activeTurn?.turn ?? this.#turn, step: this.#activeTurn ? this.#stepState?.step : undefined, message, stream: [] },
+        { surfaceOp: "append" },
+      )
+    } catch (error) {
+      this.#log.warn(`failed to append question view for ${this.id}: ${error}`)
+    }
+  }
+
+  /** Ответ пользователя на открытый вопрос: форма + запись в историю чата. */
+  async #answerOpenForm(message) {
+    const open = this.#openForm
+    if (open === null) return
+    const text = textOf(message).trim()
+    // Ответ на КАЖДОЕ поле формы (обычно одно). Для поля с опциями точное
+    // совпадение с лейблом = выбор опции; иначе — свободный текст (question
+    // допускает custom). Многовопросные формы получают один и тот же ответ —
+    // движок склеит их в один результат для модели.
+    const answer = {}
+    for (const field of open.fields) {
+      const options = Array.isArray(field.options) ? field.options : []
+      const match = options.find((o) => (o.label ?? o.value) === text)
+      answer[field.key] = match ? (match.value ?? match.label) : text
+    }
+    this.#openForm = null
+    await this.#client.replyForm(this.#ocSessionId, open.formID, { answer })
+    this.#log.info(`question answered for ${this.id} (form ${open.formID})`)
+    // Ответ пользователя — в историю чата, как обычное сообщение.
+    try {
+      this.session.append("user/message", message, { surfaceOp: "append" })
+    } catch (error) {
+      this.#log.warn(`failed to append question answer for ${this.id}: ${error}`)
+    }
+  }
 
   #wake() {
     if (this.#disposed || this.#running || this.#maintenance) return
@@ -630,9 +738,84 @@ export class OpenCodeAgent {
         { turn: state.turn, step: state.step, message },
         { surfaceOp: "append", sourceEventSeqs: [callEvent.seq] },
       )
+      // ChatGPT-стиль: картинка из результата — отдельным image-блоком в чате.
+      if (!failed) this.#maybeAppendImageMessage(data, state)
     } catch (error) {
       this.#log.warn(`failed to append tool result for ${this.id}: ${error}`)
     }
+  }
+
+  /**
+   * ChatGPT-стиль inline-картинок: результат инструмента сканируется на
+   * маркеры генерации («Saved image: …», «will be saved as …»); существующий
+   * файл импортируется штатным хранилищем вложений (saveImage: нормализация +
+   * integrity) и публикуется ОТДЕЛЬНЫМ assistant/message с image-блоком — его
+   * рендерит встроенный слот чата (case image). Аддитивно: существующие
+   * события не изменяются; Файловый сервис отсутствует/файла нет — тихий выход.
+   * Отключается флагом inlineImages === false (конфиг моста). Не бросает.
+   */
+  #maybeAppendImageMessage(data, state) {
+    if (this.#config.inlineImages === false) return
+    if (this.#activeTurn === null) return
+    const turn = state.turn
+    const step = state.step
+    const texts = []
+    for (const part of Array.isArray(data.content) ? data.content : []) {
+      if (part && part.type === "text" && typeof part.text === "string") texts.push(part.text)
+    }
+    const blob = texts.join("\n")
+    const paths = []
+    let m
+    const reSaved = /Saved image:\s*([^\n]+?)(?:\s*\(|\s*$)/gm
+    while ((m = reSaved.exec(blob)) !== null) paths.push(m[1].trim())
+    const reBase = /will be saved as\s+([^\n]+?)\s+with the extension/gi
+    while ((m = reBase.exec(blob)) !== null) {
+      for (const ext of [".png", ".jpg", ".jpeg", ".webp", ".gif"]) paths.push(m[1].trim() + ext)
+    }
+    if (paths.length === 0) return
+    void (async () => {
+      try {
+        const attachments = this.#baseCtx?.get?.("attachments")
+        if (attachments === undefined || typeof attachments.saveImage !== "function") return
+        for (const path of paths) {
+          if (this.#disposed) return
+          let bytes
+          try {
+            bytes = readFileSync(path)
+          } catch {
+            continue // файла нет (фоновая генерация ещё не готова) или нечитаем
+          }
+          let ref
+          try {
+            ref = await attachments.saveImage({
+              data: new Uint8Array(bytes),
+              mediaType: imageMediaTypeOf(path),
+              name: path.split(/[\\/]/).pop(),
+            })
+          } catch (error) {
+            this.#log.warn(`inline image save failed (${path}): ${error?.message ?? error}`)
+            continue
+          }
+          const attachment = ref?.attachmentId !== undefined ? ref : ref?.attachment
+          if (attachment?.attachmentId === undefined) {
+            this.#log.warn(`inline image save returned no attachmentId (${path})`)
+            continue
+          }
+          const message = createAssistantMessage({
+            content: [{ type: "image", kind: "image", attachment }],
+            source: { provider: this.#config.provider, model: this.#config.model },
+          })
+          this.session.append(
+            "assistant/message",
+            { turn, step, message, stream: [] },
+            { surfaceOp: "append" },
+          )
+          this.#log.info(`inline image appended: ${path} -> ${String(attachment.attachmentId).slice(0, 20)}…`)
+        }
+      } catch (error) {
+        this.#log.warn(`inline image append failed for ${this.id}: ${error?.stack ?? error}`)
+      }
+    })()
   }
 
   #endStep() {

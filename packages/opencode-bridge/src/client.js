@@ -333,6 +333,33 @@ export class OpenCodeClient {
     return this.api("POST", url, flat)
   }
 
+  /**
+   * Answer one engine question form (kind="question"). The engine pauses the
+   * turn on such a form until this reply arrives — then the model continues
+   * in the same turn. `answer` maps field keys (q0, q1, ...) to string values
+   * (an option label/value or free text, the question tool allows custom).
+   */
+  async replyForm(sessionID, formID, answer) {
+    return this.api("POST", `/api/session/${sessionID}/form/${formID}/reply`, { answer })
+  }
+
+  /** Cancel one engine question form (used when the turn is torn down). */
+  async cancelForm(sessionID, formID) {
+    return this.api("DELETE", `/api/session/${sessionID}/form/${formID}`)
+  }
+
+  /** List open question forms of one session (pending only). */
+  async forms(sessionID) {
+    const result = await this.api("GET", `/api/session/${sessionID}/form`)
+    return result?.data ?? []
+  }
+
+  /** Read the output tail of one engine shell process (progress tracking). */
+  async shellOutput(shellID) {
+    const result = await this.api("GET", `/api/shell/${shellID}/output`)
+    return result?.data ?? null
+  }
+
   /** Read one session's messages. */
   async messages(sessionID) {
     const result = await this.api("GET", `/api/session/${sessionID}/message`)
