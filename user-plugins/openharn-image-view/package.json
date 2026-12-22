@@ -1,0 +1,20 @@
+{
+  "name": "openharn-image-view",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Inline preview of generated images (generate_image tool) in the OpenHarn chat. Плагин регистрирует keyed-view для инструмента generate_image в слоте tool.call.toolview и показывает картинку через api/file.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

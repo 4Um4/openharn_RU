@@ -1,151 +1,65 @@
-# OpenHarn
+# OpenHarn RU
 
-English | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
+**Русский форк [OpenHarn](https://github.com/StageCodes/openharn)** (автор — [StageCodes](https://github.com/StageCodes), лицензия [MIT](LICENSE)) — спасибо ему за отличную оболочку! Этот репозиторий расширяет оригинал плагинами и исправлениями, которые использует автор форка ([4Um4](https://github.com/4Um4)). Лицензия сохранена — MIT.
 
-A native desktop shell that turns [OpenCode](https://opencode.ai) into a full
-agent workbench. The interface is
-[DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (DSH): it
-provides workspaces, sessions, the conversation trace and streaming, while the
-OpenCode engine owns the agent loop, providers, tools, and tool-calls.
+**Что такое OpenHarn:** нативная десктопная оболочка, превращающая [OpenCode](https://opencode.ai) в полноценный агентский рабочий стол: рабочие пространства, сессии, стриминг, вызовы инструментов. Интерфейс — [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (DSH), движок — OpenCode через HTTP/SSE.
 
-- **No API setup required** — the built-in **OpenCode Free** model pool works
-  out of the box (55+ free models).
-- **Bring your own API** — add any OpenAI-compatible provider (base URL +
-  API key + model list) through the in-app dialog (`OpenHarn → Add API
-  Provider…`, `Ctrl+U`).
-- **Native app** — an Electron window wrapping the web UI: no address bar,
-  server lifecycle managed for you (started on launch, stopped on close).
+## Что добавлено в этом форке
 
-## How it works
+- **Плагин «Глаз» (`openharn-eye`)** — приложенная к чату картинка описывается бесплатной vision-моделью; текстовое описание подставляется в чат, так что любая модель «видит» изображения. Поддержка PNG/JPEG/WEBP/ICO.
+- **Плагины интерфейса**: просмотр картинок (`openharn-image-view`), переход по ответам (`openharn-assistant-jump`), статус фоновых задач (`openharn-bg-wait`, `openharn-dl-status`, `openharn-wait-eta`), панель файлов (`openharn-file-dock`).
+- **Контекстное меню правого клика**: подсказки орфографии, буфер обмена, копирование картинок.
+- **Исправлена потеря истории чатов**: мост теперь пишет пары `tool/call → tool/result` в журнал сессии и закрывает прерванные вызовы штатной abort-парой. Раньше журнал с прерванным вызовом отвергался ридером (`not-started error requires an object`), и вся сессия исчезала из списка после перезапуска.
+- **Поддержка OpenCode 2.x** в проекции событий.
+- **Готовый профиль провайдера** `profiles/plusvibe.template.yml` (baseURL и модели; API-ключ передаётся переменной окружения, в репозитории не хранится).
+
+Все плагины лежат в `user-plugins/`, пресет-патчи — в `patches/`.
+
+## Установка из исходников
+
+```powershell
+npm install
+npm run apply-ru     # применить RU-пресеты (компакция через RU-провайдера)
+npm start
+```
+
+Для провайдера из `profiles/plusvibe.template.yml` задай переменную окружения `PLUSVIBE_API_KEY` (сам ключ в репозитории не хранится и не должен попадать в коммиты).
+
+> Electron зафиксирован на `44.11.5` — загрузчик DSH-рантайма принимает только определённые версии Electron.
+
+## Сборка портативной версии
 
 ```
-Electron window (app/main.cjs)
+npm install
+npm run dist
+```
+
+Результат: `dist\OpenHarn-win32-x64\` — папка, работающая на любой Windows x64 без Node.js и предустановленного OpenCode.
+
+## Как это работает
+
+```
+Electron window (app/main.cjs + app/context-menu.cjs)
   └─ spawns the web UI server (dsh web --patch profiles/opencode.local.yml)
        └─ Cordis patch replaces the built-in agent loop with
           packages/opencode-bridge — an OpenCode-backed AgentFactory
                └─ spawns / attaches to `opencode serve` (the engine)
+                    └─ openharn-eye: картинки описываются vision-моделью
 ```
 
-The bridge ([packages/opencode-bridge](packages/opencode-bridge)) projects
-every OpenCode engine event (streaming deltas, tool calls, tool results,
-permissions, usage) into the session log, so the UI renders a normal
-conversation with a live trace. Session links are persisted, so conversations
-survive page reloads and app restarts.
+Мост ([packages/opencode-bridge](packages/opencode-bridge)) проецирует каждое событие движка (стриминг, вызовы инструментов, результаты, разрешения, usage) в журнал сессии, поэтому UI показывает обычную переписку с живым трейсом. Связи сессий сохраняются — чаты переживают перезагрузку страницы и перезапуск приложения.
 
-## Requirements
+## Отличие от десктоп-приложения OpenCode
 
-- [Node.js](https://nodejs.org) ≥ 20 and npm
-- [OpenCode](https://opencode.ai) **2.x** — `npm install -g @opencode/cli`
-  (auto-detected; older 1.x installs also work but do not support most
-  free-pool models)
+У OpenCode есть свои интерфейсы (TUI и десктоп) — и они хороши. OpenHarn идёт другим путём: OpenCode используется строго как движок через HTTP/SSE API, а вся оболочка — от DeepSeek Harness. Ничего в самом OpenCode не форкается и не модифицируется; мост подключается патч-оверлеем.
 
-## Quick start
+## Благодарности
 
-```powershell
-npm install
-npm start          # or: powershell -ExecutionPolicy Bypass -File ./scripts/dev.ps1
-```
+- [StageCodes](https://github.com/StageCodes/openharn) — оригинальный OpenHarn (MIT)
+- [DeepSeek Harness (DSH)](https://www.npmjs.com/package/@deepseek-ai/dsh) — оболочка интерфейса
+- [OpenCode](https://opencode.ai) — движок агента
+- [Onest](https://github.com/antonkochev/onest) — шрифт (SIL OFL 1.1)
 
-The app opens at `http://127.0.0.1:3080` inside its own window. The first
-launch may take ~30 seconds (the engine boots and discovers models).
+## Лицензия
 
-## Install (Windows)
-
-Download `OpenHarn-Setup-<version>.exe` from
-[GitHub Releases](https://github.com/StageCodes/openharn/releases), run it —
-done. The installer is per-user (no admin rights), bundles the OpenCode
-engine, creates Start-menu/desktop shortcuts and a standard uninstaller.
-
-<details>
-<summary>Build the installer yourself</summary>
-
-```powershell
-npm install
-npm run dist       # distribution -> dist\OpenHarn-win32-x64
-# Inno Setup 7 required (https://jrsoftware.org/isinfo.php):
-ISCC.exe scripts\installer.iss   # -> dist\installer\OpenHarn-Setup-<version>.exe
-```
-</details>
-
-## Portable exe (Windows)
-
-Build a self-contained distribution — a folder with `OpenHarn.exe` that runs
-on any Windows x64 machine without Node.js, npm or a global OpenCode install
-(the engine is resolved from the PATH, or install it on the target machine
-with `npm install -g @opencode/cli`):
-
-```powershell
-npm install
-npm run dist       # scripts/dist.ps1
-```
-
-The result lands in `dist\OpenHarn-win32-x64\` — copy the whole folder and run
-`OpenHarn.exe` with a double click. The first launch may take ~30 seconds.
-
-> Note: Electron is pinned to `44.11.5` because the DSH runtime loader only
-> accepts specific Electron versions.
-
-### Adding your own API
-
-`OpenHarn → Add API Provider…` (`Ctrl+U`), then fill in:
-
-- **Provider ID** — latin identifier, e.g. `myprovider`
-- **Base URL** — OpenAI-compatible endpoint, e.g. `https://api.example.com/v1`
-- **API key** and **models** (one per line: `id | Display Name`)
-
-Restart OpenHarn — the provider appears in the model picker next to
-**OpenCode Free**.
-
-## Project layout
-
-```
-app/main.cjs              Electron shell: window, server lifecycle, branding,
-                          font injection, Add-API dialog
-app/preload.cjs           Dialog ↔ main-process bridge
-packages/opencode-bridge/
-  lib/index.js            Bridge service: AgentFactory registration,
-                          model catalog, session persistence
-  src/agent.js            Agent surface + event projection (streaming,
-                          tool calls, permissions, interrupts)
-  src/client.js           Dependency-free OpenCode HTTP/SSE client
-  src/catalog.js          Model catalog adapter (multi-provider)
-  src/inbox.js            Durable inbox projection
-  src/sessions.js         Session-link persistence (resume)
-profiles/
-  opencode.template.yml   Patch overlay template (committed, no local paths)
-scripts/render-profile.mjs  Renders profiles/opencode.local.yml (git-ignored)
-scripts/dev.ps1           Dev launcher (server without the Electron shell)
-scripts/dist.ps1          Portable exe build (see "Portable exe" above)
-```
-
-## How is this different from the OpenCode desktop app?
-
-OpenCode ships its own interface (TUI and desktop app) — and it is good.
-OpenHarn takes a different approach: OpenCode is used strictly as an engine
-over its HTTP/SSE API, and the whole shell around it comes from DeepSeek
-Harness — workspaces, UI plugins, session projections and the trace. Nothing
-in OpenCode is forked or modified; the bridge connects through a patch
-overlay. If you like the native OpenCode UI, use it — OpenHarn is for when
-you want the DSH shell around the same engine.
-
-## Notes
-
-- The UI shell is a patched build of the upstream web frontend; the branding
-  patch is re-applied on every launch, so it survives dependency reinstalls.
-- The engine keeps its session database in `~/.openharn/opencode-data`,
-  isolated from any other OpenCode installation. Providers added through the
-  dialog are recorded in `~/.openharn/providers.json`.
-
-## Changelog
-
-Notable changes per release: [CHANGELOG.md](CHANGELOG.md).
-
-## Contact
-
-Questions or feedback: [Habr](https://habr.com/ru/users/StageCode/) (Russian)
-or the [issue tracker](https://github.com/StageCodes/openharn/issues).
-
-## License
-
-[MIT](LICENSE). The bundled [Onest](https://github.com/antonkochev/onest) font
-is licensed under the [SIL Open Font License 1.1](assets/OFL.txt).
+[MIT](LICENSE) — унаследована от оригинального проекта.

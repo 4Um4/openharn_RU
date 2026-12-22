@@ -1,0 +1,20 @@
+{
+  "name": "openharn-dl-status",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Полоса над композером в чате: статус и прогресс фоновых процессов агента (загрузки и т.п.) из api/shell, чтобы ожидание и его завершение были видны.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

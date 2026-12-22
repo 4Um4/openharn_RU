@@ -1,0 +1,20 @@
+{
+  "name": "openharn-bg-wait",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Видимый индикатор фоновой задачи: когда инструмент ушёл в фон (генерация картинки и т.п.), чат показывает «⏳ Фоновая задача: ждём завершения — ответ придёт сам», чтобы пауза не выглядела зависанием.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

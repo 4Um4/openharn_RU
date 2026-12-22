@@ -1,37 +1,33 @@
 # Changelog
 
-All notable changes to OpenHarn are documented here.
-The project follows [Semantic Versioning](https://semver.org/); dates are YYYY-MM-DD.
+Все заметные изменения openharn_RU. Формат — вдохновлён Keep a Changelog.
 
-## [0.1.1] — 2026-12-01
+## [0.0.1-ru1] — 2026-12-22
 
-### Fixed
+Первый выпуск русского форка. База: [StageCodes/openharn](https://github.com/StageCodes/openharn) 0.1.1 (MIT) — спасибо автору за отличную оболочку!
 
-- Tool calls in the session trace now show the real tool name (for example
-  `shell`) instead of a generic `tool`. OpenCode 2.x carries the tool name on
-  `session.tool.input.started` and omits it from `session.tool.called`; the
-  bridge now tracks names per call id.
-- With `autoApprove` disabled, incoming OpenCode permission requests are now
-  rejected so the turn completes with a visible denial in the transcript.
-  Previously the request stayed pending and the session stalled forever.
+### Добавлено
+- **Плагин «Глаз» (`openharn-eye`)** — приложенная картинка описывается
+  бесплатной vision-моделью, и описание видит основная модель вместо
+  изображения. Поддерживает PNG/JPEG/WEBP и ICO (кадр конвертируется в PNG).
+- **Плагины интерфейса**: `openharn-image-view` (просмотр картинок),
+  `openharn-assistant-jump` (переход по ответам), `openharn-bg-wait`,
+  `openharn-dl-status`, `openharn-wait-eta`, `openharn-file-dock`.
+- **Контекстное меню правого клика** (`app/context-menu.cjs`): подсказки
+  орфографии, буфер обмена, копирование картинок.
+- **`scripts/apply-ru-patches.mjs`** (`npm run apply-ru`) — применяет пресеты
+  из `patches/dsh-web-app-presets/` в node_modules после установки
+  (маршрутизирует компакцию длинных чатов на RU-провайдера).
+- **`profiles/plusvibe.template.yml`** — готовый профиль провайдера
+  plusvibeapi.ru. API-ключ передаётся только через переменную окружения
+  (`apiKeyEnv`) и в репозитории не хранится.
 
-### Changed
-
-- `scripts/probe-opencode.mjs` auto-approves permission requests during
-  probes, so tool-using prompts can run unattended.
-
-## [0.1.0] — 2026-11-30
-
-### Added
-
-- OpenCode engine (v2) inside the DSH shell: Electron window, DSH Web UI,
-  OpenCode-backed agent loop via a Cordis patch (`packages/opencode-bridge`).
-- Windows installer bundling the OpenCode engine — no Node.js or OpenCode
-  installation required on the target machine (per-user install, shortcuts,
-  uninstaller).
-- Portable build via `npm run dist` and installer build via Inno Setup
-  (`scripts/installer.iss`).
-- OpenCode Free model pool out of the box; custom providers through the
-  `OpenHarn → Add API Provider…` dialog (`~/.openharn/providers.json`).
-- Engine data isolated under `~/.openharn/opencode-data`.
-- Documentation in English, Russian, and Chinese.
+### Исправлено
+- **История чатов больше не «пропадает» после перезапуска.** Мост теперь
+  записывает пары `tool/call → tool/result` в журнал сессии (раньше вызовы
+  без пары отвергались ридером журнала ошибкой `not-started error requires
+  an object`, и вся сессия выпадала из списка при повторном открытии).
+  Прерванные вызовы закрываются штатной abort-парой, поэтому журнал остаётся
+  валидным при любых прерываниях.
+- Поддержка OpenCode 2.x в проекции событий (имена инструментов приходят
+  через `session.tool.input.started`).

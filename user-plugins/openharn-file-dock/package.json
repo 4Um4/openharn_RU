@@ -1,0 +1,20 @@
+{
+  "name": "openharn-file-dock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Карточка у созданного/изменённого файла и панель «Файлы» снизу: открыть, скопировать путь, вставить в чат, подготовить запрос на перемещение.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

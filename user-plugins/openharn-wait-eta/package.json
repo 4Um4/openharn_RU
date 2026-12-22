@@ -1,0 +1,20 @@
+{
+  "name": "openharn-wait-eta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Чип оценки времени ожидания внизу чата: фоновая задача (генерация картинки и т.п.) или ответ модели — «⏳ ~1:50 (прошло 0:40)». Оценка учитывает историю прошлых ожиданий (среднее × 1.2 — небольшой запас), хранится в localStorage.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

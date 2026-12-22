@@ -10,6 +10,7 @@ import { createScope } from "@deepseek-ai/dsh-scope"
 import { agentEvents, AgentModel } from "@deepseek-ai/dsh-agent"
 import { createAssistantMessage, createToolResultMessage } from "@deepseek-ai/dsh-llm"
 import { DurableInbox } from "./inbox.js"
+import { describeOf } from "./vision.js"
 
 const MAX_TITLE = 80
 
@@ -420,9 +421,17 @@ export class OpenCodeAgent {
     this.#activeTurn = active
 
     try {
-      const text = messages.map(textOf).join("\n\n").trim()
+      // Заголовок сессии — по короткому тексту без описаний (textOf).
+      // Промпт — с описаниями картинок: «глаз» (vision-модель) видит
+      // изображение вместо основной модели. Промпт уходит в OpenCode текстом.
+      const title = messages.map(textOf).join("\n\n").trim()
+      const described = []
+      for (const message of messages) {
+        described.push(await describeOf(message, this.#baseCtx, this.#log, this.#config))
+      }
+      const text = described.join("\n\n").trim()
       const selection = this.model.current()
-      const opencodeID = await this.#ensureOpenCodeSession(text, selection)
+      const opencodeID = await this.#ensureOpenCodeSession(title, selection)
       if (this.#activeTurn !== active) return
       await this.#syncModel(opencodeID, selection)
       await this.#client.prompt(opencodeID, text)
@@ -475,6 +484,8 @@ export class OpenCodeAgent {
       toolNames: new Map(),
       toolCalls: new Map(),
       results: new Set(),
+      callsLogged: new Set(),
+      assistantSeq: undefined,
       settled: false,
       attemptId: `${this.id}:${active.turn}:${step}`,
       streamIndex: 0,
@@ -547,6 +558,7 @@ export class OpenCodeAgent {
         { surfaceOp: "append" },
       )
       state.settled = true
+      state.assistantSeq = event.seq
       this.#emitStream({
         type: "end",
         attemptId: state.attemptId,
@@ -573,6 +585,10 @@ export class OpenCodeAgent {
     // The assistant message carrying the call must exist first.
     if (!state.settled) return
     if (state.results.has(data.id)) return
+    // Результат без объявления вызова или без записанного assistant/message
+    // отвергается читателем лога ("has no advertised tool lifecycle") — не пишем его.
+    const call = state.toolCalls.get(data.id)
+    if (call === undefined || state.assistantSeq === undefined) return
     state.results.add(data.id)
 
     const content = Array.isArray(data.content)
@@ -599,10 +615,20 @@ export class OpenCodeAgent {
         content: content.length === 0 ? [{ type: "text", text: "" }] : content,
         isError: failed,
       })
+      // Формат журнала требует пары: tool/call (запуск) -> tool/result (результат).
+      // Нативный планировщик dsh-tools пишет ровно так (BatchSettlement.start/commit).
+      const callEvent = this.session.append("tool/call", {
+        turn: state.turn,
+        step: state.step,
+        callId: data.id,
+        name: call.name,
+        arguments: call.arguments,
+      })
+      state.callsLogged.add(data.id)
       this.session.append(
         "tool/result",
         { turn: state.turn, step: state.step, message },
-        { surfaceOp: "append" },
+        { surfaceOp: "append", sourceEventSeqs: [callEvent.seq] },
       )
     } catch (error) {
       this.#log.warn(`failed to append tool result for ${this.id}: ${error}`)
@@ -614,6 +640,46 @@ export class OpenCodeAgent {
     if (state === null) return
     this.#stepState = null
     try {
+      // Вызовы, объявленные в assistant/message, но не получившие результат
+      // (прерывание, таймаут, ошибка шага): закрываем штатной парой
+      // tool/call + abort-результат, как нативный планировщик dsh-tools
+      // (BatchSettlement.skip). Без этого читатель отвергает весь лог
+      // ("leaves unresolved tool call") и история снова не грузится.
+      if (state.assistantSeq !== undefined) {
+        for (const call of state.toolCalls.values()) {
+          if (state.results.has(call.id)) continue
+          let surfaceOpts
+          if (!state.callsLogged.has(call.id)) {
+            const callEvent = this.session.append("tool/call", {
+              turn: state.turn,
+              step: state.step,
+              callId: call.id,
+              name: call.name,
+              arguments: call.arguments,
+            })
+            surfaceOpts = { surfaceOp: "append", sourceEventSeqs: [callEvent.seq] }
+          } else {
+            surfaceOpts = { surfaceOp: "append" }
+          }
+          const message = createToolResultMessage({
+            callId: call.id,
+            content: [{ type: "text", text: "Error: tool call aborted before dispatch" }],
+            isError: true,
+          })
+          // Код ABORTED_BEFORE_DISPATCH — каноничный для прерванных до запуска
+          // вызовов (см. dsh-tools); константа не экспортируется.
+          this.session.append(
+            "tool/result",
+            {
+              turn: state.turn,
+              step: state.step,
+              message,
+              error: { name: "AbortError", code: "ABORTED_BEFORE_DISPATCH" },
+            },
+            surfaceOpts,
+          )
+        }
+      }
       this.session.append("step/end", { turn: state.turn, step: state.step })
     } catch (error) {
       this.#log.warn(`failed to close step ${state.step} for ${this.id}: ${error}`)

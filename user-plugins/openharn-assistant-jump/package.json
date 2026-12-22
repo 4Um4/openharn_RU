@@ -1,0 +1,20 @@
+{
+  "name": "openharn-assistant-jump",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Стрелка «вверх» рядом с кнопкой «вниз»: каждый клик листает чат к началу предыдущего ответа ассистента (ЛЛМ), пропуская длинные сообщения пользователя.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

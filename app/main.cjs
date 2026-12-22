@@ -17,6 +17,8 @@ const fs = require("node:fs")
 const http = require("node:http")
 const os = require("node:os")
 const path = require("node:path")
+// Контекстное меню правого клика: подсказки орфографии + буфер обмена.
+const { attachContextMenu } = require("./context-menu.cjs")
 
 const ROOT = path.join(__dirname, "..")
 // Run the web UI server through Electron itself (ELECTRON_RUN_AS_NODE), so the
@@ -339,6 +341,8 @@ function createWindow() {
     },
   })
   win.once("ready-to-show", () => win.show())
+  // Правый клик: подсказки орфографии, буфер обмена, копирование картинок.
+  attachContextMenu(win)
   win.loadURL(loadingHtml())
   win.webContents.on("did-finish-load", async () => {
     // Injected as user-origin CSS so it wins over the page's own styles.
