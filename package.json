@@ -1,6 +1,6 @@
 {
   "name": "openharn-ru",
-  "version": "0.0.1-ru1",
+  "version": "0.0.1-ru2",
   "private": true,
   "description": "OpenCode engine wrapped in the DeepSeek Harness shell — Russian fork with vision plugin, RU UI plugins and fixed session-history journaling. Fork of StageCodes/openharn (MIT).",
   "type": "module",

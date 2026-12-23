@@ -29,6 +29,20 @@ if (!fs.existsSync(PRESETS_DST)) {
   console.log(`✔ Пресеты применены (${done} файлов): компакция идёт через RU-провайдера.`);
 }
 
+// 1b. Компакция: каскадная суммаризация + стабильный суммаризатор
+const COMPACT_SRC = path.join(ROOT, 'patches', 'dsh-compaction-basic');
+const COMPACT_DST = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-compaction-basic');
+if (!fs.existsSync(COMPACT_DST)) {
+  problems.push('dsh-compaction-basic не найден: ' + COMPACT_DST + ' — сначала npm install');
+} else {
+  for (const rel of ['lib/index.js']) {
+    const src = path.join(COMPACT_SRC, rel);
+    const dstf = path.join(COMPACT_DST, rel);
+    if (fs.existsSync(src)) { fs.copyFileSync(src, dstf); done++; }
+  }
+  console.log('✔ Компакция пропатчена: каскадная суммаризация + flash-суммаризатор.');
+}
+
 // 2. Напоминание про ключ провайдера
 const patchTemplate = path.join(ROOT, 'profiles', 'plusvibe.template.yml');
 if (fs.existsSync(patchTemplate)) {
