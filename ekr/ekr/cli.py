@@ -27,19 +27,7 @@ def _require_root() -> bool:
     return False
 
 
-def _require_root() -> bool:
-    """Корень ENIGMA обязателен: без него работа невозможна — печатаем инструкцию."""
-    import os as _os
-    if CONFIG.enigma_root and _os.path.isdir(CONFIG.enigma_root):
-        return True
-    print("EKR: не задан корень проекта. Установи переменную окружения EKR_ENIGMA_ROOT "
-          "на корень ENIGMA (папку с docs/ и backend/) и повтори.")
-    return False
-
-
 def _cmd_build(args: argparse.Namespace) -> int:
-    if not _require_root():
-        return 2
     if not _require_root():
         return 2
     idx = build_index(CONFIG, incremental=not args.full)
@@ -50,16 +38,12 @@ def _cmd_build(args: argparse.Namespace) -> int:
 def _cmd_query(args: argparse.Namespace) -> int:
     if not _require_root():
         return 2
-    if not _require_root():
-        return 2
     idx = build_index(CONFIG, incremental=not args.full)
     print(build_context(idx, args.query, CONFIG, budget_tokens=args.budget))
     return 0
 
 
 def _cmd_stats(args: argparse.Namespace) -> int:
-    if not _require_root():
-        return 2
     if not _require_root():
         return 2
     idx = build_index(CONFIG, incremental=not args.full)
@@ -80,6 +64,13 @@ def _cmd_history(args: argparse.Namespace) -> int:
         return 0
     for h in hits:
         print(f"- [{h['when']}] {h['file']}\n  {h['snippet']}")
+    return 0
+
+
+def _cmd_trace(args: argparse.Namespace) -> int:
+    from ekr.mutations import render_trace, trace_adr
+    idx = build_index(CONFIG, incremental=not args.full)
+    print(render_trace(trace_adr(idx, args.adr)))
     return 0
 
 
@@ -112,6 +103,19 @@ MCP_TOOLS = [
                 "limit": {"type": "integer", "description": "Максимум сниппетов", "default": 5},
             },
             "required": ["query"],
+        },
+    },
+    {
+        "name": "ekr_trace",
+        "description": ("Трассировка архитектурного решения: сессии-источники (S###), коммиты, документы, "
+                        "статус из реестра атласа (включая «отменён → действует …»). "
+                        "Используй, когда нужно происхождение решения или проверка его актуальности."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "adr": {"type": "string", "description": "Номер ADR (ADR-O-454, ADR-311)"},
+            },
+            "required": ["adr"],
         },
     },
 ]
@@ -159,6 +163,13 @@ def _mcp_loop() -> int:
                     text = ("История сессий недоступна: zstandard не установлен "
                             "(venv EKR) или сессии не найдены/совпадений нет.")
                 resp["result"] = {"content": [{"type": "text", "text": text}]}
+            elif name == "ekr_trace":
+                args = params.get("arguments", {})
+                from ekr.mutations import render_trace, trace_adr
+                if idx is None:
+                    idx = build_index(CONFIG, incremental=True)
+                text = render_trace(trace_adr(idx, args.get("adr", "")))
+                resp["result"] = {"content": [{"type": "text", "text": text}]}
             else:
                 resp["error"] = {"code": -32601, "message": f"unknown tool: {name}"}
         elif method.startswith("notifications/"):
@@ -179,6 +190,8 @@ def main(argv: list) -> int:
     s = sub.add_parser("stats"); s.add_argument("--full", action="store_true"); s.set_defaults(fn=_cmd_stats)
     h = sub.add_parser("history"); h.add_argument("query"); h.add_argument("--limit", type=int, default=5)
     h.set_defaults(fn=_cmd_history)
+    tr = sub.add_parser("trace"); tr.add_argument("adr"); tr.add_argument("--full", action="store_true")
+    tr.set_defaults(fn=_cmd_trace)
     sub.add_parser("mcp").set_defaults(fn=lambda a: _mcp_loop())
     args = ap.parse_args(argv)
     if args.cmd == "query" and args.budget:

@@ -85,6 +85,26 @@ def test_history_search_soft():
         assert "test_user" not in h["snippet"] and "C:\\ProjDir" not in h["snippet"]
 
 
+def test_trace_adr():
+    """Трассировка: ADR-O-454 — сессии/коммиты/документы извлекаются из корпуса."""
+    from ekr.mutations import trace_adr
+    idx = build_index(CONFIG, incremental=True)
+    t = trace_adr(idx, "ADR-O-454")
+    assert t["sessions"], f"сессии не найдены: {t}"
+    assert t["commits"], f"коммиты не найдены: {t}"
+    assert any("MUTATIONS" in d for d, _ in t["docs"]), f"MUTATIONS не в документах: {t['docs']}"
+    assert "PROPOSED" in t["status"] or "ACCEPTED" in t["status"], f"статус: {t['status']}"
+
+
+def test_trace_superseded_mark():
+    """Трассировка отменённого ADR помечает отмену и replacement."""
+    from ekr.mutations import trace_adr
+    idx = build_index(CONFIG, incremental=True)
+    t = trace_adr(idx, "ADR-O-434")
+    assert "SUPERSEDED" in t["status"].upper()
+    assert t["replacement"] == "ADR-O-435"
+
+
 def test_adr_registry_supersedes():
     """Реестр статусов: ADR-O-434 в атласе SUPERSEDED с replacement ADR-O-435 (атлас:1061)."""
     from ekr.adr_registry import build_registry

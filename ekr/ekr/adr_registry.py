@@ -9,7 +9,7 @@
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
 
 from ekr.config import EkrConfig
 
@@ -31,6 +31,13 @@ REPLACEMENT_RE = re.compile(
     r"(?:replacement\s*:|перенесено в|переезжает в|замена\s*:)\s*`?(ADR-[A-Za-z0-9\-]+)", re.IGNORECASE
 )
 DEAD_STATUSES = ("SUPERSEDED", "REJECTED", "TOMBSTONE", "ОТМЕНЕН", "ОТМЕНЁН")
+# Алиасы нумерации (перенумерации): «канон номера O-400 — перенумерован в O-413» (атлас:622);
+# в атласе встречаются краткие формы без префикса ADR- — нормализуются при добавлении
+RENUMBER_RE = re.compile(
+    r"перенумерован в\s+`?((?:ADR-)?[A-Za-z]{0,4}-?\d+[A-Za-z0-9\-]*)|"
+    r"ранее\s+`?((?:ADR-)?[A-Za-z]{0,4}-?\d+[A-Za-z0-9\-]*)",
+    re.IGNORECASE,
+)
 
 ATLAS_NAME = "ADR (Architecture Decision Records).md"
 
@@ -42,6 +49,7 @@ class AdrEntry:
     type: str = ""
     status: str = ""
     replacement: str = ""
+    aliases: set = field(default_factory=set)  # другие номера этой записи (перенумерации)
 
 
 @dataclass
@@ -51,6 +59,15 @@ class AdrRegistry:
     def normalize(self, adr: str) -> str:
         a = adr.strip().strip("`").strip()
         return a.lower()
+
+    def all_keys(self, adr: str) -> Set[str]:
+        """Номер + все его алиасы (перенумерации) в нижнем регистре."""
+        e = self.get(adr)
+        keys = {self.normalize(adr)}
+        if e is not None:
+            keys.add(self.normalize(e.adr))
+            keys |= {self.normalize(a) for a in e.aliases}
+        return keys
 
     def get(self, adr: str) -> Optional[AdrEntry]:
         return self.entries.get(self.normalize(adr))
@@ -106,6 +123,15 @@ def build_registry(cfg: EkrConfig) -> AdrRegistry:
         rm = REPLACEMENT_RE.search(block)
         if rm:
             entry.replacement = rm.group(1)
+        # алиасы нумерации: «перенумерован в ADR-X», «ранее ADR-X» (краткие формы → полная)
+        for am in RENUMBER_RE.finditer(block):
+            alt = (am.group(1) or am.group(2) or "").strip().strip("`")
+            if not alt:
+                continue
+            if not alt.lower().startswith("adr-"):
+                alt = "ADR-" + alt
+            if alt.lower() != adr.lower():
+                entry.aliases.add(alt)
         if statuses:
             # приоритет отмены: ревизия с SUPERSEDED/REJECTED главнее свежей шапки ACCEPTED
             dead = [s for s in statuses if any(d.lower() in s.lower() for d in DEAD_STATUSES)]
@@ -123,4 +149,10 @@ def build_registry(cfg: EkrConfig) -> AdrRegistry:
                 prev.type = typ
         elif entry.status or entry.replacement:
             reg.entries[reg.normalize(adr)] = entry
+    # алиасы двусторонние: переносумерация A → B значит, что у B тоже есть алиас A
+    for e in list(reg.entries.values()):
+        for alt in e.aliases:
+            other = reg.entries.get(reg.normalize(alt))
+            if other is not None:
+                other.aliases.add(e.adr)
     return reg
