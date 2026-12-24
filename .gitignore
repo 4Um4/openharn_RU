@@ -24,3 +24,8 @@ Thumbs.db
 # Environments / secrets
 .env
 .env.*
+
+# EKR локальные данные
+ekr/.ekr_cache/
+ekr/.venv/
+ekr/**/__pycache__/
