@@ -235,6 +235,13 @@ function spawnServer() {
     const text = chunk.toString()
     serverLog.push(text)
     if (serverLog.length > 100) serverLog.shift()
+    // Постоянный журнал сервера: диагностика доступна и без падения сервера
+    // (кольцевой буфер виден только в окне ошибки). Один файл в день.
+    try {
+      const logsDir = path.join(os.homedir(), ".dsh", "logs")
+      fs.mkdirSync(logsDir, { recursive: true })
+      fs.appendFileSync(path.join(logsDir, `server-${new Date().toISOString().slice(0, 10)}.log`), text)
+    } catch (e) { /* журнал не критичен: сбой записи игнорируем */ }
     if (!targetUrl) {
       const match = text.match(/https?:\/\/\S*127\.0\.0\.1:\d+\/\?token=\S+/)
       if (match) {

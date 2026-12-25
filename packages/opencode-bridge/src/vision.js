@@ -29,17 +29,19 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-/** Цепочка бесплатных «глаз» по умолчанию: отказ (фильтр, пустой ответ, ошибка) — следующая. */
+/** Цепочка бесплатных «глаз» по умолчанию: отказ (фильтр, пустой ответ, ошибка) — следующая.
+ *  VL-модель первой: пул периодически меняет бэкенды текстовых моделей, и они
+ *  перестают принимать картинки (случай 26.12.2026: hy4-flash «не поддерживаю изображения»). */
 const DEFAULT_EYE_MODELS = [
-  "opencode/hy4-flash-free",
-  "opencode/deepseek-v4.1-flash-free",
   "opencode/nemotron-3.5-super-vl-free",
+  "opencode/deepseek-v4.1-flash-free",
+  "opencode/hy4-flash-free",
   "opencode/mimo-v2.6-flash-free",
 ]
 
 /** Пометки отказа (фильтр провайдера/модели). Дополняется осторожно: false-positive отправляет рабочий ответ в цепочку зря. */
 const REFUSAL_MARKER =
-  /haven'?t learned|Извините|не буду|R18|cannot provide|cannot assist|can'?t assist|can'?t help with|blocked/i
+  /haven'?t learned|Извините|не буду|R18|cannot provide|cannot assist|can'?t assist|can'?t help with|blocked|не поддерживает(е)? ввод изображени|не поддерживаю изображени|does not support image|cannot process image|cannot view image|unable to (view|process) image/i
 
 const DEFAULT_VISION_PROMPT =
   "Опиши это изображение максимально подробно и точно на русском языке: " +
