@@ -116,8 +116,11 @@ Write-Host "`n[5] Плагины (репо ↔ живые копии)" -Foregrou
 foreach ($d in (Get-ChildItem "$REPO\user-plugins" -Directory)) {
     $live = "$UPLUG\$($d.Name)"
     if (-not (Test-Path $live)) { continue }   # отсутствие уже отрапортовано в [2]
-    $h1 = @(Get-ChildItem $d.FullName -Recurse -File | Get-FileHash -Algorithm SHA256 | Sort-Object Path)
-    $h2 = @(Get-ChildItem $live -Recurse -File | Get-FileHash -Algorithm SHA256 | Sort-Object Path)
+    # __pycache__/*.pyc — кэш Python-сборщика, в сравнение не берём (ложный FAIL)
+    $f1 = @(Get-ChildItem $d.FullName -Recurse -File | Where-Object { $_.FullName -notmatch '__pycache__' -and $_.Extension -ne '.pyc' })
+    $f2 = @(Get-ChildItem $live -Recurse -File | Where-Object { $_.FullName -notmatch '__pycache__' -and $_.Extension -ne '.pyc' })
+    $h1 = @($f1 | Get-FileHash -Algorithm SHA256 | Sort-Object Path)
+    $h2 = @($f2 | Get-FileHash -Algorithm SHA256 | Sort-Object Path)
     $eq = ($h1.Count -eq $h2.Count) -and -not (Compare-Object ($h1 | ForEach-Object Hash) ($h2 | ForEach-Object Hash) -SyncWindow 0)
     if ($eq) { Ok "$($d.Name): содержимое совпадает" } else { Fail "$($d.Name): репо и живая копия различаются" }
 }

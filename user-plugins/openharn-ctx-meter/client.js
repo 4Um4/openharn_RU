@@ -148,5 +148,8 @@ window.__ModuleLoader__.load({
     };
 
     module.exports = plugin;
+    exports.inject = plugin.inject;
+    exports.apply = plugin.apply;
+    return module.exports;
   },
 });
