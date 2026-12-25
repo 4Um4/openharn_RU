@@ -141,6 +141,17 @@ if (Test-Path "$REF\presets") {
     else { Ok "эталоны пресетов = репо" }
 } else { Warn "reference\presets отсутствует" }
 
+# --- 6б. Клиентский RU-патч ядра (draft-stay: вложения не протекают между чатами) ---
+Write-Host "`n[6б] Клиентские RU-патчи ядра" -ForegroundColor Cyan
+$convClient = "$APP\node_modules\@deepseek-ai\dsh-client-ui-conversation\lib\client.js"
+if (Test-Path $convClient) {
+    if (Select-String -Path $convClient -Pattern 'ctx-draft-stay' -Quiet) {
+        Ok "draft-stay применён (черновик остаётся в своём чате)"
+    } else {
+        Fail "draft-stay НЕ применён — вложения протекают между чатами; лечит restore_openharn.ps1"
+    }
+} else { Fail "нет клиентского модуля conversation: $convClient" }
+
 # --- 7. Версии и сессии ---
 Write-Host "`n[7] Версии и сессии" -ForegroundColor Cyan
 $instVer = (Get-Content "$env:LOCALAPPDATA\Programs\OpenHarn\version" -ErrorAction SilentlyContinue | Out-String).Trim()

@@ -140,6 +140,14 @@ try {
         Write-Host "  пресет восстановлен: $($pf.Name)" -ForegroundColor Green
     }
 
+    # 6. Клиентские RU-патчи ядра (черновик не переезжает между чатами и т.п.)
+    $patchScript = "$REPO\patches\ru-client-patches\apply_client_patches.mjs"
+    if (Test-Path $patchScript) {
+        & node $patchScript
+        if ($LASTEXITCODE -ne 0) { throw "клиентские RU-патчи не применились — смотри вывод выше" }
+        $done.Add("клиентские RU-патчи") | Out-Null
+    }
+
     Write-Host "`n=== ИТОГ: выполнено шагов: $($done.Count) ===" -ForegroundColor Cyan
     $done | ForEach-Object { "  - $_" }
     Write-Host "Готово. Запусти OpenHarn, затем tools\check_openharn.ps1 — всё должно быть зелёным." -ForegroundColor Green

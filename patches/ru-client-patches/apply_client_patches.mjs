@@ -1,0 +1,81 @@
+// path: D:\OpenHurn\openharn_RU\patches\ru-client-patches\apply_client_patches.mjs
+// Назначение: применяет RU-патчи к клиентским модулям установленной программы
+//   (node_modules), которые нельзя чинить через cordis-патчи и репозиторий-
+//   плагины. Сейчас один патч:
+//   «draft-stay»: при переключении чатов черновик (текст + вложения) ОСТАЁТСЯ
+//   в своём чате. Штатно DSH переносит черновик на открываемый чат — из-за
+//   этого вложения «протекали» в соседний чат и исчезали из исходного.
+//   Патч выключает перенос условием if(!1) — тело переноса остаётся
+//   неактивным, скобочная структура не меняется (безопасно для минифицированного кода).
+// Запуск: node apply_client_patches.mjs  (OpenHarn можно не закрывать: бандл
+//   перечитается при следующей загрузке страницы — ревизия обновится по mtime).
+// Идемпотентно: маркер патча пропускает повторное применение; при любом сбое
+//   оригинал восстанавливается из бэкапа. После обновления OpenHarn якорь может
+//   исчезнуть — скрипт сообщит, и патч нужно обновить в репо под новую сборку.
+// Основные сущности: PATCHES (список {маркер, файл, якорь, замена}).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+const APP = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'OpenHarn');
+const RES = path.join(APP, 'resources', 'app');
+
+const PATCHES = [
+  {
+    id: 'draft-stay',
+    // Маркер присутствия патча (ищем в живом файле — идемпотентность).
+    marker: 'RU: ctx-draft-stay',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
+    // Якорь обязан встречаться ровно один раз: начало блока переноса черновика
+    // при переключении выбранной сессии (beforeOpen в selectWorkspace).
+    anchor: 'nextId=>{if(sessionId!==void 0&&nextId!==sessionId){const from=inputHub.shell(sessionId);',
+    // Условие переноса выключено; тело остаётся неисполнимым.
+    replacement: 'nextId=>{if(!1){/*RU: ctx-draft-stay 26.12.2026: черновик (текст и вложения) не переезжает между чатами; восстановить — patches/ru-client-patches*/const from=inputHub.shell(sessionId);',
+  },
+];
+
+let problems = 0;
+
+for (const patch of PATCHES) {
+  try {
+    if (!fs.existsSync(patch.file)) {
+      throw new Error(`файл не найден: ${patch.file} (OpenHarn установлен по другому пути?)`);
+    }
+    const text = fs.readFileSync(patch.file, 'utf8');
+
+    if (text.includes(patch.marker)) {
+      console.log(`  [${patch.id}] уже применён — не трогаю.`);
+      continue;
+    }
+
+    const occurrences = text.split(patch.anchor).length - 1;
+    if (occurrences !== 1) {
+      throw new Error(`якорь встречается ${occurrences} раз (нужно ровно 1) — сборка изменилась, обнови патч в репо`);
+    }
+
+    const bak = `${patch.file}.bak-ru`;
+    if (!fs.existsSync(bak)) fs.copyFileSync(patch.file, bak);
+
+    const patched = text.replace(patch.anchor, patch.replacement);
+    const tmp = `${patch.file}.patch-tmp.js`;
+    fs.writeFileSync(tmp, patched);
+    const check = spawnSync('node', ['--check', tmp], { encoding: 'utf8' });
+    if (check.status !== 0) {
+      fs.unlinkSync(tmp);
+      throw new Error(`node --check провалился после патча: ${String(check.stderr).slice(0, 200)}`);
+    }
+    fs.renameSync(tmp, patch.file);
+    console.log(`  [${patch.id}] применён (бэкап: ${path.basename(bak)}). Обнови страницу OpenHarn (F5) или перезапусти программу.`);
+  } catch (error) {
+    problems++;
+    console.error(`  [${patch.id}] ОШИБКА: ${error.message}`);
+  }
+}
+
+if (problems > 0) {
+  console.error('Пришли этот текст мастеру целиком.');
+  process.exit(1);
+}
+console.log('Клиентские RU-патчи: всё в порядке.');
