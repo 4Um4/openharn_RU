@@ -18,17 +18,19 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
     var React = require('react');
 
-    var WARN = 200000;   // жёлтая зона
-    var LIMIT = 800000;  // красная зона (порог авто-компакции)
-    var SCALE = 1000000; // полный объём шкалы
+    var WARN = 200000;   // жёлтая зона (первый риск)
+    var LIMIT = 800000;  // красная зона (второй риск, порог авто-компакции)
+    var SCALE = 1000000; // полный объём шкалы: контекст модели до 1M
+    var TRACK_H = 220;   // высота шкалы, px
+    var TRACK_RIGHT = 24; // отступ от правого края: не залезаем на полосу прокрутки и миникарту DSH
 
     var TRACK = {
       position: 'fixed',
-      right: 6,
+      right: TRACK_RIGHT,
       top: '50%',
       transform: 'translateY(-50%)',
       width: 10,
-      height: 220,
+      height: TRACK_H,
       borderRadius: 6,
       background: 'var(--dsw-alias-bg-layer-1, rgba(255,255,255,.08))',
       border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
@@ -44,10 +46,33 @@ window.__ModuleLoader__.load({
       borderRadius: 5,
       transition: 'height .5s ease, background .5s ease',
     };
+    // Риски: горизонтальные засечки на 200k (20% шкалы) и 800k (80%)
+    var MARK = {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      height: 2,
+      background: 'rgba(255,255,255,.5)',
+    };
+    // Подписи рисков: приглушённые, слева от шкалы; вертикаль = центр ± (TRACK_H/2 - доля*TRACK_H)
+    var MARK_LABEL_BASE = {
+      position: 'fixed',
+      right: TRACK_RIGHT + 14,
+      fontSize: 8,
+      lineHeight: 1,
+      color: 'var(--dsw-alias-label-secondary, #9aa0a6)',
+      opacity: 0.7,
+      zIndex: 7,
+      userSelect: 'none',
+    };
+    var MARK_LABEL_200 = Object.assign({}, MARK_LABEL_BASE,
+      { top: 'calc(50% + ' + (TRACK_H / 2 - 0.2 * TRACK_H - 4) + 'px)' });
+    var MARK_LABEL_800 = Object.assign({}, MARK_LABEL_BASE,
+      { top: 'calc(50% - ' + (TRACK_H / 2 - 0.8 * TRACK_H + 4) + 'px)' });
     var LABEL = {
       position: 'fixed',
-      right: 0,
-      top: 'calc(50% + 118px)',
+      right: TRACK_RIGHT - 8,
+      top: 'calc(50% + ' + (TRACK_H / 2 + 8) + 'px)',
       width: 26,
       textAlign: 'center',
       fontSize: 9,
@@ -126,10 +151,15 @@ window.__ModuleLoader__.load({
         + (when ? '\nОбновлено: ' + when : '');
 
       var fill = Object.assign({}, FILL_BASE, { height: pct + '%', background: color });
+      // Риски 200k и 800k поверх заливки: bottom 20% и 80% шкалы
+      var mark200 = React.createElement('div', { style: Object.assign({}, MARK, { bottom: '20%' }) });
+      var mark800 = React.createElement('div', { style: Object.assign({}, MARK, { bottom: '80%' }) });
+      var markLabel200 = React.createElement('div', { style: MARK_LABEL_200 }, '200k');
+      var markLabel800 = React.createElement('div', { style: MARK_LABEL_800 }, '800k');
       var label = React.createElement('div', { style: LABEL }, fmtK(cur.total));
       var bar = React.createElement('div', { style: TRACK, title: tip },
-        React.createElement('div', { style: fill }));
-      return React.createElement(React.Fragment, null, bar, label);
+        React.createElement('div', { style: fill }), mark200, mark800);
+      return React.createElement(React.Fragment, null, bar, markLabel200, markLabel800, label);
     }
 
     // ---------- Экспортируемый cordis-плагин ----------
