@@ -1,0 +1,4 @@
+#!/bin/sh
+# Обёртка pre-commit: вся логика проверки — в tools/pre-commit.ps1
+# (BOM/JSON/синтаксис/секреты; правила — в AGENTS.md репо).
+exec powershell -NoProfile -ExecutionPolicy Bypass -File "$(git rev-parse --show-toplevel)/tools/pre-commit.ps1"
