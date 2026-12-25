@@ -53,11 +53,16 @@ def main():
                 if row and row[0] is not None:
                     inp = int(row[0] or 0)
                     cache = int(row[1] or 0)
-                    sessions[dsh_id] = {
+                    rec = {
                         'input': inp,
                         'cache': cache,
                         'total': inp + cache,
                     }
+                    sessions[dsh_id] = rec
+                    # Алиас по движковому id: клиент приходит и с DSH-id,
+                    # и с ses_... (props.sessionId) — оба формата должны биться.
+                    if ses and ses != dsh_id:
+                        sessions[ses] = rec
             con.close()
         except Exception as e:
             err = e

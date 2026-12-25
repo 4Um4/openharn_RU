@@ -2,11 +2,11 @@
  * Клиентская часть плагина openharn-ctx-meter.
  *
  * Вертикальная шкала справа от чата: насколько текущий чат близок к порогу
- * контекста. Зоны: зелёный <200k, жёлтый 200k-800k, красный >=800k
+ * контекста. Зоны: зелёный <200k, жёлтый 200k–800k, красный >=800k
  * (порог авто-компакции). Данные: ctx-tokens.json (пишет серверная часть),
- * текущий чат - localStorage dsh.sessions.current.
+ * текущий чат — props.sessionId (слот scope: session, как у dl-status).
  *
- * Защитный стиль: любая ошибка - просто нет индикатора, чат не ломаем.
+ * Защитный стиль: любая ошибка — просто нет индикатора, чат не ломаем.
  *
  * Загружается системой клиентских модулей DSH (window.__ModuleLoader__).
  */
@@ -70,45 +70,52 @@ window.__ModuleLoader__.load({
       return '#4ade80';
     }
 
-    function CtxMeter() {
+    /** URL данных через маршрут-гейт (тот же приём, что у image-view/file-dock). */
+    function dataUrl() {
+      try {
+        return new URL(
+          'api/file?path=' + encodeURIComponent(
+            'C:\\Users\\lipir\\.openharn\\ctx-tokens.json'
+          ) + '&v=' + Date.now(),
+          document.baseURI
+        ).href;
+      } catch (e) { return null; }
+    }
+
+    /**
+     * Шкала: sessionId приходит в props (слот conversation.composer.dock
+     * живёт в контексте конкретного чата — проверенный механизм dl-status).
+     */
+    function CtxMeter(props) {
+      var sid = props && typeof props.sessionId === 'string' ? props.sessionId : null;
       var st = React.useState({ total: null, input: null, cache: null, updated: null });
       var cur = st[0], setCur = st[1];
 
       React.useEffect(function () {
+        if (sid === null) return undefined;
         var stopped = false;
         var tick = function () {
-          try {
-            var raw = localStorage.getItem('dsh.sessions.current');
-            if (raw === null || raw === '') return;
-            var current = JSON.parse(raw);
-            var sid = current && current.sessionId;
-            if (typeof sid !== 'string' || sid === '') return;
-            var url = new URL(
-              'api/file?path=' + encodeURIComponent(
-                'C:\\Users\\lipir\\.openharn\\ctx-tokens.json'
-              ) + '&v=' + Date.now(),
-              document.baseURI
-            ).href;
-            fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
-              if (stopped || data === null) return;
-              var s = data.sessions && data.sessions[sid];
-              if (!s) {
-                setCur(function (prev) { return prev.total === null ? prev : { total: null, input: null, cache: null, updated: null }; });
-                return;
-              }
-              setCur(function (prev) {
-                if (prev.total === s.total && prev.updated === data.updated) return prev;
-                return { total: s.total, input: s.input, cache: s.cache, updated: data.updated };
-              });
-            }).catch(function () { /* файл не готов - тихо */ });
-          } catch (e) { /* любой сбой - просто нет индикатора */ }
+          var url = dataUrl();
+          if (url === null) return;
+          fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+            if (stopped || data === null) return;
+            var s = data.sessions && data.sessions[sid];
+            if (!s) {
+              setCur(function (prev) { return prev.total === null ? prev : { total: null, input: null, cache: null, updated: null }; });
+              return;
+            }
+            setCur(function (prev) {
+              if (prev.total === s.total && prev.updated === data.updated) return prev;
+              return { total: s.total, input: s.input, cache: s.cache, updated: data.updated };
+            });
+          }).catch(function () { /* файл не готов — тихо */ });
         };
         tick();
         var timer = window.setInterval(tick, 3000);
         return function () { stopped = true; window.clearInterval(timer); };
-      }, []);
+      }, [sid]);
 
-      if (cur.total === null) return null;
+      if (sid === null || cur.total === null) return null;
 
       var pct = Math.max(2, Math.min(100, (cur.total / SCALE) * 100));
       var color = zoneColor(cur.total);
@@ -131,8 +138,11 @@ window.__ModuleLoader__.load({
       name: 'openharn-ctx-meter',
       inject: ['slots'],
       apply: function (ctx) {
-        ctx.slots.inject('shell.overlay', function () {
-          return ctx.slots.register({ name: 'shell.overlay', id: 'openharn-ctx-meter' }, CtxMeter);
+        ctx.slots.inject('conversation.composer.dock', function () {
+          return ctx.slots.register(
+            { name: 'conversation.composer.dock', id: 'openharn-ctx-meter', order: 40 },
+            function (props) { return CtxMeter(props); }
+          );
         });
       },
     };
