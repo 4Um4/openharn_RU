@@ -34,6 +34,23 @@ const PATCHES = [
     // Условие переноса выключено; тело остаётся неисполнимым.
     replacement: 'nextId=>{if(!1){/*RU: ctx-draft-stay 26.12.2026: черновик (текст и вложения) не переезжает между чатами; восстановить — patches/ru-client-patches*/const from=inputHub.shell(sessionId);',
   },
+  {
+    id: 'draft-keep-t',
+    // При выгрузке scope чата НЕ выпускать вложения (иначе они теряются
+    // навсегда), а сохранить их id под sessionId до возврата в чат.
+    marker: 'RU: draft-keep-t',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
+    anchor: 'for(const attachmentId of drafts)conversation?.releaseDraftAttachment(attachmentId)',
+    replacement: '{if(drafts.length>0){/*RU: draft-keep-t 26.12.2026: вложения чата переживают выгрузку scope — висят в __orphanDrafts до возврата; освобождаются при отправке или закрытии приложения*/(conversation.__orphanDrafts??=(conversation.__orphanDrafts=new Map())).set(binding.sessionId,drafts)}}',
+  },
+  {
+    id: 'draft-keep-r',
+    // При (пере)создании shell чата вернуть отложенные вложения на место.
+    marker: 'RU: draft-keep-r',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
+    anchor: 'shell.setDraft(readConversationDraft(binding.sessionId));return shell}',
+    replacement: 'shell.setDraft(readConversationDraft(binding.sessionId));{/*RU: draft-keep-r 26.12.2026: вернуть отложенные вложения в композер*/const _cv=this.rootCtx.get("conversation");const _ids=_cv&&_cv.__orphanDrafts&&_cv.__orphanDrafts.get(binding.sessionId);if(Array.isArray(_ids)&&_ids.length>0&&shell.addAttachments(_ids)){_cv.__orphanDrafts.delete(binding.sessionId)}}return shell}',
+  },
 ];
 
 let problems = 0;

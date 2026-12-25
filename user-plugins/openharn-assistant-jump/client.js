@@ -209,6 +209,21 @@ window.__ModuleLoader__.load({
       return a.right === b.right && a.bottom === b.bottom;
     }
 
+    // --- Перетаскивание кнопки мышью (RU 26.12.2026) ---
+    // Позиция хранится в localStorage; пока она задана, автоматический расчёт
+    // от композера не применяется. Двойной клик возвращает авто-позицию.
+    var POS_KEY = 'openharn.pos.assistant-jump';
+    function loadSavedPos() {
+      try {
+        var raw = localStorage.getItem(POS_KEY);
+        if (raw) {
+          var p = JSON.parse(raw);
+          if (p && typeof p.right === 'number' && typeof p.bottom === 'number') return p;
+        }
+      } catch (e) { /* нет хранилища — авто-позиция */ }
+      return null;
+    }
+
     /**
      * Кнопка-оверлей: следит за открытым чатом (опрос 500мс + resize + рост
      * композера) и обновляет свою фиксированную позицию. Отказ прыжка
@@ -217,8 +232,11 @@ window.__ModuleLoader__.load({
     function JumpButton(props) {
       var state = React.useState({ style: null, denied: false, note: '' });
       var styleState = state[0], setState = state[1];
+      var posSt = React.useState(loadSavedPos);
+      var savedPos = posSt[0], setSavedPos = posSt[1];
       var noteTimer = React.useRef(null);
       var deniedTimer = React.useRef(null);
+      var draggedAt = React.useRef(0); // время последнего drag — подавляет клик
 
       React.useEffect(function () {
         var update = function () {
@@ -257,27 +275,78 @@ window.__ModuleLoader__.load({
       };
 
       var onClick = function () {
+        // После перетаскивания клик не прыгает (иначе drag завершался прыжком).
+        if (Date.now() - draggedAt.current < 250) return;
         var result = jumpToPreviousAssistant();
         if (result === true) return;
         showNote(result);
       };
 
-      if (styleState.style === null) return null;
+      /** Drag мышью: двигает кнопку, отпускание сохраняет позицию. */
+      var onMouseDown = function (e) {
+        if (e.button !== 0) return;
+        var startX = e.clientX, startY = e.clientY;
+        var base = savedPos !== null ? savedPos : (function () {
+          var s = styleState.style;
+          if (s === null) return { right: 24, bottom: 160 };
+          return {
+            right: parseFloat(s.right) || 0,
+            bottom: parseFloat(s.bottom) || 0,
+          };
+        })();
+        var moved = false;
+        var move = function (ev) {
+          var dx = ev.clientX - startX, dy = ev.clientY - startY;
+          if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+          moved = true;
+          draggedAt.current = Date.now();
+          e.preventDefault && e.preventDefault();
+          setSavedPos({
+            right: Math.max(0, Math.min(window.innerWidth - 40, base.right - dx)),
+            bottom: Math.max(0, Math.min(window.innerHeight - 40, base.bottom + dy)),
+          });
+        };
+        var up = function () {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', up);
+          if (moved) {
+            setSavedPos(function (p) {
+              try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch (e2) {}
+              return p;
+            });
+          }
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+      };
+
+      /** Двойной клик — вернуть авто-позицию (от композера). */
+      var onDoubleClick = function () {
+        try { localStorage.removeItem(POS_KEY); } catch (e2) {}
+        setSavedPos(null);
+      };
+
+      if (styleState.style === null && savedPos === null) return null;
+      var effectiveStyle = savedPos !== null
+        ? { right: savedPos.right + 'px', bottom: savedPos.bottom + 'px' }
+        : styleState.style;
       var button = React.createElement('button', {
         type: 'button',
         className: styleState.denied ? 'openharn-assistant-jump-denied' : undefined,
-        style: Object.assign({}, BTN, styleState.style),
-        title: 'К предыдущему ответу ассистента',
+        style: Object.assign({}, BTN, effectiveStyle),
+        title: 'К предыдущему ответу ассистента (можно перетащить; двойной клик — вернуть на место)',
         'aria-label': 'К предыдущему ответу ассистента',
         onMouseEnter: function (e) { e.currentTarget.style.background = BTN_HOVER_BG; },
         onMouseLeave: function (e) { e.currentTarget.style.background = BTN.background; },
+        onMouseDown: onMouseDown,
+        onDoubleClick: onDoubleClick,
         onClick: onClick,
       }, React.createElement(ChevronUp));
       if (styleState.note === '') return button;
       // Подсказка с причиной отказа — левее кнопки, на одной с ней высоте.
       var note = React.createElement('div', {
-        style: Object.assign({}, TOAST, styleState.style, {
-          right: 'calc(' + styleState.style.right + ' + 42px)',
+        style: Object.assign({}, TOAST, effectiveStyle, {
+          right: 'calc(' + effectiveStyle.right + ' + 42px)',
           alignSelf: 'center',
         }),
       }, styleState.note);

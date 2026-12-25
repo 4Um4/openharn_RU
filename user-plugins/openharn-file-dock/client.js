@@ -304,9 +304,75 @@ window.__ModuleLoader__.load({
 
     // ---------- Панель «Файлы» (снизу справа) ----------
 
+    // --- Перетаскивание панели мышью (RU 26.12.2026) ---
+    // Позиция хранится в localStorage; пока она задана, авто-расчёт от
+    // композера не применяется. Двойной клик возвращает авто-позицию.
+    var POS_KEY_DOCK = 'openharn.pos.file-dock';
+    function loadSavedDockPos() {
+      try {
+        var raw = localStorage.getItem(POS_KEY_DOCK);
+        if (raw) {
+          var p = JSON.parse(raw);
+          if (p && typeof p.right === 'number' && typeof p.bottom === 'number') return p;
+        }
+      } catch (e) { /* нет хранилища — авто-позиция */ }
+      return null;
+    }
+
     function FileDock() {
       var st = React.useState({ files: [], collapsed: false, style: null });
       var cur = st[0], setCur = st[1];
+      var posSt = React.useState(loadSavedDockPos);
+      var savedPos = posSt[0], setSavedPos = posSt[1];
+      var draggedAt = React.useRef(0); // подавление клика после drag
+
+      /** Общий drag-обработчик для пилюли и заголовка панели. */
+      var startDrag = function (e) {
+        if (e.button !== 0) return;
+        var startX = e.clientX, startY = e.clientY;
+        var base = savedPos !== null ? savedPos
+          : { right: parseFloat(cur.style && cur.style.right) || 16, bottom: parseFloat(cur.style && cur.style.bottom) || 16 };
+        var moved = false;
+        var move = function (ev) {
+          var dx = ev.clientX - startX, dy = ev.clientY - startY;
+          if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+          moved = true;
+          draggedAt.current = Date.now();
+          e.preventDefault && e.preventDefault();
+          setSavedPos({
+            right: Math.max(0, Math.min(window.innerWidth - 60, base.right - dx)),
+            bottom: Math.max(0, Math.min(window.innerHeight - 40, base.bottom + dy)),
+          });
+        };
+        var up = function () {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', up);
+          if (moved) {
+            setSavedPos(function (p) {
+              try { localStorage.setItem(POS_KEY_DOCK, JSON.stringify(p)); } catch (e2) {}
+              return p;
+            });
+          }
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+      };
+      /** Двойной клик — вернуть авто-позицию (от композера). */
+      var resetPos = function () {
+        try { localStorage.removeItem(POS_KEY_DOCK); } catch (e2) {}
+        setSavedPos(null);
+      };
+      /** Клики внутри пилюли/заголовка не срабатывают сразу после drag. */
+      var clickGuard = function (fn) {
+        return function (e) {
+          if (Date.now() - draggedAt.current < 250) return;
+          fn(e);
+        };
+      };
+
+      var dockStyle = savedPos !== null
+        ? { right: savedPos.right + 'px', bottom: savedPos.bottom + 'px' }
+        : cur.style;
 
       var toggle = function () {
         setCur(function (prev) { return Object.assign({}, prev, { collapsed: !prev.collapsed }); });
@@ -354,9 +420,13 @@ window.__ModuleLoader__.load({
 
       if (cur.collapsed) {
         return React.createElement('div', {
-          style: Object.assign({}, DOCK, cur.style, { width: 'auto', padding: '5px 10px' }),
-        }, React.createElement('span', { onClick: toggle, style: { cursor: 'pointer' } },
-          '📄 Файлы (' + cur.files.length + ')'));
+          style: Object.assign({}, DOCK, dockStyle, { width: 'auto', padding: '5px 10px', cursor: 'grab' }),
+          title: 'Перетащи мышью; двойной клик — вернуть на место',
+          onMouseDown: startDrag,
+          onDoubleClick: resetPos,
+        }, React.createElement('span', {
+          onClick: clickGuard(toggle), style: { cursor: 'pointer' },
+        }, '📄 Файлы (' + cur.files.length + ')'));
       }
 
       var rows = cur.files.map(function (f, i) {
@@ -389,13 +459,18 @@ window.__ModuleLoader__.load({
         );
       });
 
-      return React.createElement('div', { style: Object.assign({}, DOCK, cur.style) },
-        React.createElement('div', { style: DOCK_HEAD },
+      return React.createElement('div', { style: Object.assign({}, DOCK, dockStyle) },
+        React.createElement('div', {
+          style: Object.assign({}, DOCK_HEAD, { cursor: 'grab' }),
+          title: 'Перетащи мышью; двойной клик — вернуть на место',
+          onMouseDown: startDrag,
+          onDoubleClick: resetPos,
+        },
           React.createElement('span', { style: DOCK_TITLE }, 'Файлы'),
           React.createElement('span', { style: DIR }, 'последние ' + cur.files.length),
           React.createElement('span', {
             style: Object.assign({}, BTN, { marginLeft: 'auto', cursor: 'pointer' }),
-            onClick: toggle, title: 'Свернуть',
+            onClick: clickGuard(toggle), title: 'Свернуть',
           }, '—'),
         ),
         rows,
