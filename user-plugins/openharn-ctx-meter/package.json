@@ -1,0 +1,20 @@
+{
+  "name": "openharn-ctx-meter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Индикатор заполнения контекста чата: вертикальная шкала справа от чата. Зелёный <200k, жёлтый 200k–800k, красный ≥800k (порог авто-компакции).",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

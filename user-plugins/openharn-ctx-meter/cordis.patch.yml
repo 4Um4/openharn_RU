@@ -1,0 +1,7 @@
+# Индикатор заполнения контекста чата (openharn-ctx-meter).
+# Серверная точка входа: запускает сборщик токенов (collector.py) и отдаёт
+# браузеру клиентский бандл ./client.js. Сборщик читает движковую SQLite
+# (последний успешный ход каждой сессии) и пишет ctx-tokens.json.
+- insert:
+    - id: openharn-ctx-meter
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-ctx-meter/index.js'
