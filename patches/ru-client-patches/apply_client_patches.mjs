@@ -46,10 +46,11 @@ const PATCHES = [
   {
     id: 'draft-keep-r',
     // При (пере)создании shell чата вернуть отложенные вложения на место.
+    // Дубли исключены: добавляются только id, которых ещё нет в композере.
     marker: 'RU: draft-keep-r',
     file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
     anchor: 'shell.setDraft(readConversationDraft(binding.sessionId));return shell}',
-    replacement: 'shell.setDraft(readConversationDraft(binding.sessionId));{/*RU: draft-keep-r 26.12.2026: вернуть отложенные вложения в композер*/const _cv=this.rootCtx.get("conversation");const _ids=_cv&&_cv.__orphanDrafts&&_cv.__orphanDrafts.get(binding.sessionId);if(Array.isArray(_ids)&&_ids.length>0&&shell.addAttachments(_ids)){_cv.__orphanDrafts.delete(binding.sessionId)}}return shell}',
+    replacement: 'shell.setDraft(readConversationDraft(binding.sessionId));{/*RU: draft-keep-r 26.12.2026: вернуть отложенные вложения в композер (без дублей)*/const _cv=this.rootCtx.get("conversation");const _or=_cv&&_cv.__orphanDrafts;const _ids=_or&&_or.get(binding.sessionId);if(Array.isArray(_ids)&&_ids.length>0){const _have=shell.snapshot&&Array.isArray(shell.snapshot.attachmentIds)?shell.snapshot.attachmentIds:[];const _add=_ids.filter(x=>_have.indexOf(x)===-1);if(_add.length>0)shell.addAttachments(_add);_or.delete(binding.sessionId)}}return shell}',
   },
 ];
 

@@ -341,7 +341,7 @@ window.__ModuleLoader__.load({
           e.preventDefault && e.preventDefault();
           setSavedPos({
             right: Math.max(0, Math.min(window.innerWidth - 60, base.right - dx)),
-            bottom: Math.max(0, Math.min(window.innerHeight - 40, base.bottom + dy)),
+            bottom: Math.max(0, Math.min(window.innerHeight - 40, base.bottom - dy)),
           });
         };
         var up = function () {
