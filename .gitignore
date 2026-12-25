@@ -29,3 +29,7 @@ Thumbs.db
 ekr/.ekr_cache/
 ekr/.venv/
 ekr/**/__pycache__/
+
+# Python-мусор где угодно (в т.ч. user-plugins)
+**/__pycache__/
+*.pyc
