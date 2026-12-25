@@ -578,6 +578,24 @@ function setupMenu() {
     {
       label: "OpenHarn",
       submenu: [
+        // Перезагрузка страницы: сессии живут на сервере (dsh + движок) и не
+        // прерываются — после перезагрузки UI переподключается и показывает
+        // всё как было. Нужна для подхвата обновлённых клиентских плагинов.
+        {
+          label: "Перезагрузить страницу (F5)",
+          accelerator: "F5",
+          click: () => {
+            if (win !== null) win.webContents.reload()
+          },
+        },
+        {
+          label: "Перезагрузить страницу без кэша",
+          accelerator: "CmdOrCtrl+Shift+R",
+          click: () => {
+            if (win !== null) win.webContents.reloadIgnoringCache()
+          },
+        },
+        { type: "separator" },
         {
           label: "Add API Provider…",
           accelerator: "CmdOrCtrl+U",
