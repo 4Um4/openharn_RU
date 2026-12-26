@@ -594,7 +594,9 @@ async function compactSurfaceRegion(dependencies, session, start, end, agent, op
 			try {
 				session.append("compaction/end", {
 					...lifecycle,
-					error: errorChain(error)
+					error: errorChain(error),
+					/*RU: compaction-error-stack 26.12.2026: стек ошибки в журнал — иначе краш вида null.length не локализуется*/
+					...error instanceof Error && error.stack ? { errorStack: String(error.stack).slice(0, 2400) } : {}
 				});
 				closed = true;
 			} catch (closeError) {
