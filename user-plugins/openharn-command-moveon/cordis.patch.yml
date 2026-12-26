@@ -1,4 +1,3 @@
-﻿- id: command-moveon
-  name: openharn-command-moveon
-  config:
-    enabled: true
+- insert:
+    - id: openharn-command-moveon
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-command-moveon/index.js'

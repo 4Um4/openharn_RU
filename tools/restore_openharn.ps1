@@ -121,6 +121,26 @@ try {
         }
     }
 
+    # 3.6. Компактор dsh-compaction-basic: репо -> установка (целиком).
+    # Урок 26.12 (вечер): сток 0.2.2-rc.5 молча не создаёт сервис compaction
+    # (moveon и компакция мертвы, клон-тест: 0 регистраций против 4), рабочая
+    # версия — репо-компактор. apply-ru копирует его в node_modules репо;
+    # при сборке не из репо это теряется — restore обязан возвращать.
+    $compSrc = "$REPO\patches\dsh-compaction-basic\lib\index.js"
+    $compDst = "$APP\node_modules\@deepseek-ai\dsh-compaction-basic\lib\index.js"
+    if ((Test-Path $compSrc) -and (Test-Path (Split-Path $compDst -Parent))) {
+        $need = (-not (Test-Path $compDst)) -or ((Get-FileHash $compSrc).Hash -ne (Get-FileHash $compDst).Hash)
+        if ($need) {
+            if (Test-Path $compDst) { Copy-Item $compDst "$compDst.bak-restore" -Force }
+            Copy-Item $compSrc $compDst -Force
+            Node-Check $compDst
+            $bc = [System.IO.File]::ReadAllBytes($compDst)
+            if ($bc.Length -ge 3 -and $bc[0] -eq 0xEF -and $bc[1] -eq 0xBB -and $bc[2] -eq 0xBF) { throw "BOM появился в компакторе: $compDst" }
+            $done.Add("компактор dsh-compaction-basic") | Out-Null
+            Write-Host "  компактор обновлён из репо (сервис compaction)" -ForegroundColor Green
+        }
+    }
+
     # 4. RU-патчи (идемпотентны, только по маркерам)
     $patchScript = "$REPO\patches\ru-client-patches\apply_client_patches.mjs"
     if (Test-Path $patchScript) {

@@ -111,6 +111,10 @@ $badYml = @(Get-ChildItem "$APP\node_modules\@deepseek-ai\dsh-web-app\presets" -
 if ($badYml.Count -gt 0) { $badYml | ForEach-Object { Fail "BOM в пресете $($_.Name)" } }
 else { Ok "живые пресеты без BOM" }
 
+# --- 4б. Компактор: репо ↔ установка (сервис compaction для /moveon и компакции) ---
+Write-Host "`n[4б] Компактор dsh-compaction-basic" -ForegroundColor Cyan
+Report-Pair "compactor lib\index.js" "$REPO\patches\dsh-compaction-basic\lib\index.js" "$APP\node_modules\@deepseek-ai\dsh-compaction-basic\lib\index.js"
+
 # --- 5. Плагины: репо ↔ живые копии (полная hash-сверка) ---
 Write-Host "`n[5] Плагины (репо ↔ живые копии)" -ForegroundColor Cyan
 foreach ($d in (Get-ChildItem "$REPO\user-plugins" -Directory)) {

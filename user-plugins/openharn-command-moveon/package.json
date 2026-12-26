@@ -1,16 +1,11 @@
 {
-    "name":  "openharn-command-moveon",
-    "version":  "0.1.0",
-    "private":  true,
-    "type":  "module",
-    "main":  "index.js",
-    "description":  "Команда /переезд: сжать контекст (бесплатная суммаризация) и подготовить переезд в новый чат — саммари кладётся в буфер обмена, создаётся новый чат.",
-    "dsh":  {
-                "bundle":  {
-                               "patch":  "./cordis.patch.yml"
-                           },
-                "client":  {
-                               "platform":  "web"
-                           }
-            }
+  "name": "openharn-command-moveon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Команда /переезд: сжать контекст (бесплатная суммаризация) и подготовить переезд в новый чат — саммари кладётся в буфер обмена, создаётся новый чат.",
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
 }
