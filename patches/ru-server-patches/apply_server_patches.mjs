@@ -37,6 +37,17 @@ const PATCHES = [
     replacement: '/*RU: compaction-text-only-2 26.12.2026*/ const messages = [...(input.messages.map(' + stripImageFunctionNL() + ')), deepFreeze({',
   },
   {
+    id: 'summarization-fallback',
+    // Цепочка configured ?? latest ?? agentTarget может выбрать opencode-модель
+    // (модель чата/агента), которую DSH llm слой не умеет исполнять
+    // («OpenCode models are executed by the OpenCode engine») — компакция падает.
+    // Фолбэк: всегда бесплатная plusvibe/glm-5.3-flash:free.
+    marker: 'RU: summarization-fallback',
+    file: COMPACT_INDEX,
+    anchor: 'let target = configured ?? latest ?? agentTarget;',
+    replacement: 'let target = configured ?? { provider: "plusvibe", model: "glm-5.3-flash:free" };/*RU: summarization-fallback 26.12.2026: only free GLM, never latest/agentTarget*/',
+  },
+  {
     id: 'write-summary-file',
     marker: 'RU: write-summary-file',
     file: COMPACT_INDEX,
