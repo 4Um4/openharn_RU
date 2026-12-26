@@ -227,7 +227,32 @@ window.__ModuleLoader__.load({
 
     var recentFiles = []; // { path, at } — живёт, пока открыто приложение
 
+    // Скрытые пути (крестик «Убрать из панели»): RU 26.12.2026.
+    // Хранятся в localStorage, иначе повторный рендер карточек write/edit
+    // из истории чата воскрешал убранные пути — панель лезла в каждом чате.
+    var HIDDEN_KEY = 'openharn.file-dock.hidden';
+    var hiddenList = [];
+    try {
+      var hiddenRaw = localStorage.getItem(HIDDEN_KEY);
+      var hiddenArr = hiddenRaw ? JSON.parse(hiddenRaw) : null;
+      if (Array.isArray(hiddenArr)) {
+        for (var hi = 0; hi < hiddenArr.length; hi++) {
+          if (typeof hiddenArr[hi] === 'string') hiddenList.push(hiddenArr[hi]);
+        }
+      }
+    } catch (e) { /* нет хранилища — пустой список */ }
+
+    /** Запомнить скрытый путь навсегда (переживает перезагрузку окна). */
+    function hidePath(path) {
+      var i = hiddenList.indexOf(path);
+      if (i !== -1) hiddenList.splice(i, 1);
+      hiddenList.unshift(path);
+      if (hiddenList.length > 200) hiddenList.length = 200;
+      try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenList)); } catch (e) { /* нет хранилища */ }
+    }
+
     function remember(path) {
+      if (hiddenList.indexOf(path) !== -1) return; // убран крестиком — не воскрешаем
       for (var i = recentFiles.length - 1; i >= 0; i--) {
         if (recentFiles[i].path === path) recentFiles.splice(i, 1);
       }
@@ -320,7 +345,16 @@ window.__ModuleLoader__.load({
     }
 
     function FileDock() {
-      var st = React.useState({ files: [], collapsed: false, style: null });
+      var st = React.useState(function () {
+        // Дефолт — свёрнутая пилюля (RU 26.12.2026): панель не должна сама
+        // разворачиваться при переключении чатов и перегораживать текст.
+        // Выбор пользователя живёт в localStorage: React-состояние теряется
+        // при перемонтировании слота shell.overlay при смене чата.
+        var collapsed = true;
+        try { if (localStorage.getItem('openharn.file-dock.collapsed') === '0') collapsed = false; }
+        catch (e) { /* нет хранилища — дефолт */ }
+        return { files: [], collapsed: collapsed, style: null };
+      });
       var cur = st[0], setCur = st[1];
       var posSt = React.useState(loadSavedDockPos);
       var savedPos = posSt[0], setSavedPos = posSt[1];
@@ -375,9 +409,14 @@ window.__ModuleLoader__.load({
         : cur.style;
 
       var toggle = function () {
-        setCur(function (prev) { return Object.assign({}, prev, { collapsed: !prev.collapsed }); });
+        setCur(function (prev) {
+          var next = !prev.collapsed;
+          try { localStorage.setItem('openharn.file-dock.collapsed', next ? '1' : '0'); } catch (e2) { /* нет хранилища */ }
+          return Object.assign({}, prev, { collapsed: next });
+        });
       };
       var dismiss = function (path) {
+        hidePath(path); // убранный путь больше не возвращается из истории чатов
         for (var i = recentFiles.length - 1; i >= 0; i--) {
           if (recentFiles[i].path === path) recentFiles.splice(i, 1);
         }
