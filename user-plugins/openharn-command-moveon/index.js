@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const name = 'command-moveon';
-const inject = ['commands', 'compaction', 'sessionController'];
+const inject = ['commands', 'compaction'];
 
 /** Саммари последней компакции из файла (пишет патч write-summary-file). */
 function readLastSummary() {
@@ -73,7 +73,7 @@ async function moveon(ctx, invocation) {
   // 3. Новый чат.
   let newId = '';
   try {
-    const created = await ctx.sessionController.create({});
+    const created = await (ctx.get('sessionController') || ctx.get('sessions')).create({});
     newId = created && created.sessionId ? String(created.sessionId) : '';
   } catch (e) {
     // не критично: саммари уже в буфере, чат можно создать вручную
@@ -97,8 +97,9 @@ export function apply(ctx) {
     description: 'Сжать контекст (бесплатно) и переехать: саммари уйдёт в буфер, создастся новый чат',
     handler,
   });
-  try { ctx.commands.register(def('переезд')); } catch (e) { /* имя занято/не принято */ }
-  try { ctx.commands.register(def('moveon')); } catch (e) { /* алиас не критичен */ }
+  const regLog = (m) => { try { fs.appendFileSync(path.join(os.homedir(), '.openharn', 'command-moveon.log'), new Date().toISOString() + ' ' + m + String.fromCharCode(10)); } catch (e) {} };
+  try { ctx.commands.register(def('moveon')); regLog('registered moveon'); }
+  catch (e) { regLog('register FAIL: ' + (e && e.message ? e.message : String(e))); }
 }
 
 export { name, inject };
