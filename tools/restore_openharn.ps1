@@ -102,6 +102,25 @@ try {
     if ($b0.Length -ge 3 -and $b0[0] -eq 0xEF -and $b0[1] -eq 0xBB -and $b0[2] -eq 0xBF) { throw "BOM появился в манифесте!" }
     $null = Get-Content $manifestPath -Raw | ConvertFrom-Json
 
+    # 3.5. Пресеты web-app: репо -> установка (RU-версии поверх стоковых).
+    # Урок 26.12: восстановление из npm стирает RU-настройки (/moveon, компакция) —
+    # check_openharn проверяет пресеты, а restore обязан их уметь возвращать.
+    $presetDst = "$APP\node_modules\@deepseek-ai\dsh-web-app\presets"
+    if (-not (Test-Path $presetDst)) {
+        Write-Host "  пресеты назначения не найдены: $presetDst — пропуск" -ForegroundColor Yellow
+    } else {
+        foreach ($pf in (Get-ChildItem "$REPO\patches\dsh-web-app-presets" -Filter *.yml)) {
+            $dst = Join-Path $presetDst $pf.Name
+            $need = (-not (Test-Path $dst)) -or ((Get-FileHash $pf.FullName).Hash -ne (Get-FileHash $dst).Hash)
+            if (-not $need) { continue }
+            Copy-Item $pf.FullName $dst -Force
+            $bp = [System.IO.File]::ReadAllBytes($dst)
+            if ($bp.Length -ge 3 -and $bp[0] -eq 0xEF -and $bp[1] -eq 0xBB -and $bp[2] -eq 0xBF) { throw "BOM появился в пресете: $dst" }
+            $done.Add("пресет $($pf.Name)") | Out-Null
+            Write-Host "  пресет обновлён из репо: $($pf.Name)" -ForegroundColor Green
+        }
+    }
+
     # 4. RU-патчи (идемпотентны, только по маркерам)
     $patchScript = "$REPO\patches\ru-client-patches\apply_client_patches.mjs"
     if (Test-Path $patchScript) {
