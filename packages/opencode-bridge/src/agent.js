@@ -482,18 +482,40 @@ export class OpenCodeAgent {
     const open = this.#openForm
     if (open === null) return
     const text = textOf(message).trim()
-    // Ответ на КАЖДОЕ поле формы (обычно одно). Для поля с опциями точное
-    // совпадение с лейблом = выбор опции; иначе — свободный текст (question
-    // допускает custom). Многовопросные формы получают один и тот же ответ —
-    // движок склеит их в один результат для модели.
+    // Ответ на КАЖДОЕ поле формы (обычно одно). Значение приводится к ТИПУ
+    // поля: движок валидирует тело reply схемой Form.Value (string | number |
+    // boolean | string[]) и ОТКЛОНЯЕТ 400 строку для multiselect-поля —
+    // поэтому тип берём из самого поля, а не шлём строку вслепую.
     const answer = {}
     for (const field of open.fields) {
       const options = Array.isArray(field.options) ? field.options : []
-      const match = options.find((o) => (o.label ?? o.value) === text)
-      answer[field.key] = match ? (match.value ?? match.label) : text
+      const match = options.find((o) => (o.label ?? o.value) === text || o.value === text)
+      const picked = match ? (match.value ?? match.label) : text
+      if (field.type === "multiselect") {
+        answer[field.key] = Array.isArray(picked) ? picked : [picked]
+      } else if (field.type === "boolean") {
+        if (typeof picked === "boolean") answer[field.key] = picked
+        else if (/^(да|yes|true|1|y|on)$/i.test(picked)) answer[field.key] = true
+        else if (/^(нет|no|false|0|n|off)$/i.test(picked)) answer[field.key] = false
+        else answer[field.key] = picked
+      } else if (field.type === "number" || field.type === "integer") {
+        const num = Number(picked)
+        answer[field.key] = Number.isFinite(num) && String(picked).trim() !== "" ? num : picked
+      } else {
+        answer[field.key] = picked
+      }
     }
     this.#openForm = null
-    await this.#client.replyForm(this.#ocSessionId, open.formID, { answer })
+    try {
+      await this.#client.replyForm(this.#ocSessionId, open.formID, { answer })
+    } catch (error) {
+      // Единый запасной формат: если движок отверг тип (400), пробуем массив
+      // строк — multiselect-поля принимают только string[].
+      this.#log.warn(`question reply retry as multiselect for ${this.id}: ${error?.message ?? error}`)
+      const fallback = {}
+      for (const field of open.fields) fallback[field.key] = [String(answer[field.key] ?? text)]
+      await this.#client.replyForm(this.#ocSessionId, open.formID, { answer: fallback })
+    }
     this.#log.info(`question answered for ${this.id} (form ${open.formID})`)
     // Ответ пользователя — в историю чата, как обычное сообщение.
     try {
