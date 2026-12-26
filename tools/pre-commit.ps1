@@ -11,7 +11,7 @@ $fail = 0
 
 foreach ($f in $staged) {
     $full = Join-Path $REPO $f
-    if (-not (Test-Path $full)) { continue }
+    if (-not (Test-Path -LiteralPath $full)) { continue }
 
     # JSON: без BOM (урок 25.12.2026) и валидный
     if ($f -match '\.json$') {

@@ -37,6 +37,13 @@ const PATCHES = [
     replacement: '/*RU: compaction-text-only-2 26.12.2026*/ const messages = [...(input.messages.map(' + stripImageFunctionNL() + ')), deepFreeze({',
   },
   {
+    id: 'write-summary-cascade',
+    marker: 'RU: write-summary-cascade',
+    file: COMPACT_INDEX,
+    anchor: "const finalText = await cascadeSummarize(ctx, target, agent, signal, input.messages, 0);",
+    replacement: "const finalText = await cascadeSummarize(ctx, target, agent, signal, input.messages, 0);\n\t/*RU: write-summary-cascade 26.12.2026*/ try { const f3 = process.getBuiltinModule(\"node:fs\"); const p3 = process.getBuiltinModule(\"node:path\"); const o3 = process.getBuiltinModule(\"node:os\"); const d3 = p3.join(o3.homedir(), \".openharn\"); f3.mkdirSync(d3, { recursive: true }); f3.writeFileSync(p3.join(d3, \"last-compaction-summary.txt\"), finalText, \"utf8\"); } catch (e3) {}",
+  },
+  {
     id: 'summarization-fallback',
     // Цепочка configured ?? latest ?? agentTarget может выбрать opencode-модель
     // (модель чата/агента), которую DSH llm слой не умеет исполнять
