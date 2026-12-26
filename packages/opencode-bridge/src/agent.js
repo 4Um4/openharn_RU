@@ -8,7 +8,7 @@
  */
 import { createScope } from "@deepseek-ai/dsh-scope"
 import { agentEvents, AgentModel } from "@deepseek-ai/dsh-agent"
-import { createAssistantMessage, createToolResultMessage } from "@deepseek-ai/dsh-llm"
+import { createAssistantMessage, createToolResultMessage, createUserMessage } from "@deepseek-ai/dsh-llm"
 import { readFileSync } from "node:fs"
 import { DurableInbox } from "./inbox.js"
 import { describeOf } from "./vision.js"
@@ -244,6 +244,15 @@ export class OpenCodeAgent {
     }
     if (type === "form.replied" || type === "form.cancelled") {
       if (this.#openForm !== null && event?.data?.id === this.#openForm.formID) this.#openForm = null
+      return
+    }
+
+    // Фоновый процесс движка завершился. При живом ходе результат придёт
+    // штатно; при ЗАКРЫТОМ ходе событие раньше глоталось строкой ниже —
+    // агент не узнавал о завершении фоновых задач. Теперь будим followup'ом
+    // с выжимкой вывода (RU 26.12.2026: фоновое будит агента).
+    if (type === "session.shell.ended" || type === "shell.exited") {
+      this.#onShellEnded(data)
       return
     }
 
@@ -491,6 +500,25 @@ export class OpenCodeAgent {
       this.session.append("user/message", message, { surfaceOp: "append" })
     } catch (error) {
       this.#log.warn(`failed to append question answer for ${this.id}: ${error}`)
+    }
+  }
+
+  /** Фоновый процесс завершился: при закрытом ходе будим агента выжимкой. */
+  #onShellEnded(data) {
+    const shell = data?.shell ?? {}
+    const id = shell.id ?? data?.shellID ?? "?"
+    const status = shell.status ?? data?.status ?? ""
+    const output = typeof data?.output === "string" ? data.output : ""
+    if (this.#activeTurn !== null) return // ход активен — результат придёт штатно
+    if (this.#disposed) return
+    const tail = output.trim().length > 0 ? "\n\nХвост вывода:\n" + output.trim().slice(-2000) : ""
+    const text = `Фоновый процесс ${id} завершился (статус: ${status}).${tail}\n\nПродолжи работу с учётом этого результата.`
+    try {
+      const message = createUserMessage({ content: [{ type: "text", text }] })
+      this.followup(message)
+      this.#log.info(`shell wake for ${this.id}: ${id}`)
+    } catch (error) {
+      this.#log.warn(`shell wake failed for ${this.id}: ${error?.stack ?? error}`)
     }
   }
 

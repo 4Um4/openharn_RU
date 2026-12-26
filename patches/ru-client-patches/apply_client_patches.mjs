@@ -64,6 +64,18 @@ const PATCHES = [
     replacement: 'this.attachmentIds=[...new Set([...this.attachmentIds,...ids])]/*RU: attach-dedup 26.12.2026*/',
     count: 2
   },
+  {
+    id: 'busy-steer',
+    // При занятом агенте (живой ход) сообщение по умолчанию уходило В ОЧЕРЕДЬ
+    // dsh и не доходило до моста, пока ход не закрыт: вопрос движка держит ход
+    // открытым, из-за этого ответ Мастера «не отправлялся без остановки».
+    // steer: ввод при живом ходе идёт вставкой — мост перехватывает его
+    // (send -> #answerOpenForm) и отвечает форме вопроса, ход продолжается сам.
+    marker: 'RU: busy-steer',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
+    anchor: 'const DEFAULT_BUSY_ENTER_BEHAVIOR=`queue`',
+    replacement: 'const DEFAULT_BUSY_ENTER_BEHAVIOR=`steer`/*RU: busy-steer 26.12.2026: ответ на вопрос движка доходит сразу — мост перехватывает ввод и отвечает формой, без остановки хода*/',
+  },
 ];
 
 let problems = 0;
