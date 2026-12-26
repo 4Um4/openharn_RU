@@ -14,6 +14,21 @@
 - Скрипты PowerShell/Python для правок — самопроверяющиеся: при любой ошибке оригинал не должен остаться повреждённым.
 - Не оставляй диагностический мусор: временные `print`/`console.log` перед коммитом удаляются.
 
+## Как устроен OpenHarn и контекст LLM (знание 26.12.2026 — НЕ ТЕРЯТЬ)
+
+- **Кто строит промпт модели**: движок `opencode.exe serve` (порт 4096 у живого). Он хранит свою историю ходов в БД `~\.openharn\opencode-data\opencode\opencode.db` (таблица `session_message`, токены хода: `$.tokens.input + $.cache.read`) и строит запросы из своей полной истории.
+- **Компакция dsh** (dsh-compaction-basic, /compact) сжимает только журнал интерфейса dsh — движок о ней не знает, фактический контекст запросов не уменьшает (проверено: кэш 531k после успешной компакции). Реальная экономия — переезд в новый чат с выжимкой.
+- Формат `summarizationModel`: сравнивается с id модели из списка провайдера целиком, без префикса провайдера (`glm-5.3-flash:free`, не `plusvibe/glm-5.3-flash:free` — иначе «has no configured model»).
+- Ключи провайдеров dsh берёт из `~\.dsh\.credentials.yaml` (refs), не из env Windows.
+- Бесплатные модели plusvibe (`glm-5.3-flash:free`) блокируют картинки на входе (400 `free_vision_unsupported`). Серверный RU-патч `compaction-text-only` вычищает image-блоки из запроса суммаризации (оба пути: каскад и прямой). Поля сообщений сохранять через `Object.assign({}, m, {...})` — потеря полей даёт краш `replayState`.
+- VL-модель для «глаза»: `opencode/nemotron-3.5-super-vl-free` (у plusvibe бесплатной VL нет). Конфиг: `~\.openharn\eye-config.json`, мост читает живьём (TTL 2с).
+- Шкала контекста (openharn-ctx-meter) показывает фактический платимый контекст: collector.py (цикл 5с) пишет `~\.openharn\ctx-tokens.json` из БД движка по мэппингу `~\.openharn\opencode-sessions.json`.
+- Слоты `shell.overlay` и `conversation.input.dock` монтируются при открытом чате; слот в composer.dock в закрытом состоянии не виден — проверять при открытом чате. `sessionId` приходит в props session-scope слотов (SessionStandardProps).
+- Фабрика клиентского модуля обязана делать `return module.exports` (+ `exports.inject/apply`), иначе модуль молча не применяется.
+- Lexical игнорирует execCommand и синтетический paste: настоящий ввод — CDP `Input.insertText` и посимвольный `Input.dispatchKeyEvent` с `text`; `modifiers` — число-битмаска (2 = Ctrl); фокус — `ce.focus()`.
+- В OpenHarn фоновые команды и вопросы агента не будят его (факт Мастера) — работать синхронно, короткими шагами.
+- Лог сервера: `~\.dsh\logs\server-<UTC-день>.log` (день по UTC). Клон-лаборатория: `DSH_HOME=~\.dsh-clone node bin.js web --patch ./profiles/opencode.local.yml --port 3081` + headless Edge `--remote-debugging-port=9222`; ws-url перечитывать после каждой навигации; токен персистентный (из `.credentials.yaml`), лежит в `~\.dsh-clone\server.log`.
+
 ## Запись текстовых файлов — UTF-8 БЕЗ BOM (урок 2026-12-25, ОБЯЗАТЕЛЬНО)
 
 - PowerShell 5.1 молча пишет BOM: `Out-File`, `Set-Content`, `>` и даже `-Encoding utf8`. Node и JSON-парсеры падают на BOM с невнятным «corrupt» — это ломало профиль OpenHarn (40 минут диагностики).

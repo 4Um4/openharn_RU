@@ -52,6 +52,17 @@ const PATCHES = [
     anchor: 'shell.setDraft(readConversationDraft(binding.sessionId));return shell}',
     replacement: 'shell.setDraft(readConversationDraft(binding.sessionId));{/*RU: draft-keep-r 26.12.2026: вернуть отложенные вложения в композер (без дублей)*/const _cv=this.rootCtx.get("conversation");const _or=_cv&&_cv.__orphanDrafts;const _ids=_or&&_or.get(binding.sessionId);if(Array.isArray(_ids)&&_ids.length>0){const _have=shell.snapshot&&Array.isArray(shell.snapshot.attachmentIds)?shell.snapshot.attachmentIds:[];const _add=_ids.filter(x=>_have.indexOf(x)===-1);if(_add.length>0)shell.addAttachments(_add);_or.delete(binding.sessionId)}}return shell}',
   },
+  {
+    id: 'attach-dedup',
+    // Дедупликация чипов: addAttachments/addFiles добавляли id без проверки,
+    // при переходах между чатами чипы плодились копиями (дубли в обоих чатах).
+    // new Set убирает повторы в обоих местах (count: 2).
+    marker: 'RU: attach-dedup',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js'),
+    anchor: 'this.attachmentIds=[...this.attachmentIds,...ids]',
+    replacement: 'this.attachmentIds=[...new Set([...this.attachmentIds,...ids])]/*RU: attach-dedup 26.12.2026*/',
+    count: 2
+  },
 ];
 
 let problems = 0;
@@ -68,15 +79,18 @@ for (const patch of PATCHES) {
       continue;
     }
 
+    const required = patch.count || 1;
     const occurrences = text.split(patch.anchor).length - 1;
-    if (occurrences !== 1) {
+    if (occurrences !== required) {
       throw new Error(`якорь встречается ${occurrences} раз (нужно ровно 1) — сборка изменилась, обнови патч в репо`);
     }
 
     const bak = `${patch.file}.bak-ru`;
     if (!fs.existsSync(bak)) fs.copyFileSync(patch.file, bak);
 
-    const patched = text.replace(patch.anchor, patch.replacement);
+    const patched = patch.count
+        ? text.split(patch.anchor).join(patch.replacement)
+        : text.replace(patch.anchor, patch.replacement);
     const tmp = `${patch.file}.patch-tmp.js`;
     fs.writeFileSync(tmp, patched);
     const check = spawnSync('node', ['--check', tmp], { encoding: 'utf8' });
