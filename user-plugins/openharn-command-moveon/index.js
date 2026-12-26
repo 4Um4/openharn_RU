@@ -1,17 +1,23 @@
 /**
- * Команда /переезд (плюс латинский алиас /moveon) — «сжать и переехать».
+ * Команда /moveon — «сжать и переехать» (v2).
  *
  * Зачем: компакция dsh сжимает только журнал интерфейса, а платит Мастер за
- * фактический контекст движка (opencode). Настоящая экономия — переезд в новый
- * чат с выжимкой. Команда делает три шага одним нажатием:
+ * фактический контекст движка (opencode). Экономия — переезд в новый чат с
+ * выжимкой. Команда делает одним нажатием:
  *   1) compactNow — бесплатная суммаризация (glm-5.3-flash:free; картинки
  *      вычищены серверным RU-патчем compaction-text-only);
- *   2) текст саммари (патч write-summary-file кладёт его в
- *      ~\.openharn\last-compaction-summary.txt) — в буфер обмена Windows;
- *   3) создаётся новый чат (sessionController.create).
- * Мастеру остаётся кликнуть новый чат и вставить саммари (Ctrl+V).
+ *   2) текст саммари — в буфер обмена Windows. Источники по убыванию:
+ *      свежий файл саммари (RU-патчи write-summary-file / write-summary-cascade)
+ *      → последний checkpoint (событие compaction/summary) из журнала сессии —
+ *      это спасает чаты, уже сжатые ранее, и чаты с упавшей суммаризацией;
+ *   3) новый чат создаётся В ТОМ ЖЕ workspace (create({ workspaceId })),
+ *      поэтому он виден в списке чатов. Грабля v1: create({}) брал cwd по
+ *      умолчанию (каталог установки) — сессия попадала в незарегистрированный
+ *      workspace и UI её не показывал;
+ *   4) rename нового чата в «Сжатый: <старое название>» (best effort: сервис
+ *      sessionTitle может быть не смонтирован).
  *
- * Отказоустойчивость: любая ошибка шага — понятное сообщение, без падения.
+ * Отказоустойчивость: любая ошибка шага — понятное сообщение, без падения хода.
  */
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand';
 import { spawn } from 'node:child_process';
@@ -22,7 +28,7 @@ import path from 'node:path';
 const name = 'command-moveon';
 const inject = ['commands', 'compaction'];
 
-/** Саммари последней компакции из файла (пишет патч write-summary-file). */
+/** Саммари последней компакции из файла (пишут RU-патчи write-summary-*). */
 function readLastSummary() {
   try {
     const f = path.join(os.homedir(), '.openharn', 'last-compaction-summary.txt');
@@ -32,6 +38,43 @@ function readLastSummary() {
   } catch (e) {
     return '';
   }
+}
+
+/** Текст последнего checkpoint'а (событие compaction/summary) из журнала сессии. */
+function lastCheckpointSummary(session) {
+  try {
+    const log = session && Array.isArray(session.log) ? session.log : null;
+    if (!log) return '';
+    for (let i = log.length - 1; i >= 0; i--) {
+      const ev = log[i];
+      if (!ev || ev.type !== 'compaction/summary') continue;
+      const blocks = (ev.data || {}).summary;
+      if (!Array.isArray(blocks)) continue;
+      const text = blocks
+        .map((b) => (b && typeof b.text === 'string' ? b.text : ''))
+        .filter((t) => t.trim().length > 0)
+        .join('\n\n');
+      if (text.trim().length > 0) return text;
+    }
+  } catch (e) {
+    // журнал недоступен — считаем checkpoint ненайденным
+  }
+  return '';
+}
+
+/** Текущее название чата (последнее событие session/title) — для имени нового. */
+function currentTitle(session) {
+  try {
+    const log = session && Array.isArray(session.log) ? session.log : null;
+    if (!log) return '';
+    for (let i = log.length - 1; i >= 0; i--) {
+      const ev = log[i];
+      if (!ev || ev.type !== 'session/title') continue;
+      const t = (ev.data || {}).title;
+      return typeof t === 'string' ? t : '';
+    }
+  } catch (e) {}
+  return '';
 }
 
 /** Текст в буфер обмена Windows (clip.exe читает stdin). */
@@ -52,39 +95,95 @@ async function moveon(ctx, invocation) {
   if (invocation.signal && invocation.signal.aborted) {
     return { kind: 'error', text: 'Переезд отменён.' };
   }
-  // 1. Сжатие журнала (бесплатная суммаризация; text-only патч убирает картинки).
+  const session = invocation.agent ? invocation.agent.session : undefined;
+
+  // 1. Сжатие журнала. Отказ — не провал команды: дальше берём checkpoint.
+  let freshCompaction = false;
   let compacted = 0;
+  let compactFail = '';
   try {
     const r = await ctx.compaction.compactNow(invocation.agent, invocation.signal, invocation.commandId);
     if (r === null) {
-      return { kind: 'error', text: 'Сжимать пока нечего — в этом чате мало истории.' };
+      compactFail = 'compress-none';
+    } else {
+      freshCompaction = true;
+      compacted = r.shadowedSeqs ? r.shadowedSeqs.length : 0;
     }
-    compacted = r.shadowedSeqs ? r.shadowedSeqs.length : 0;
   } catch (e) {
-    const t = e && e.message ? e.message : String(e);
-    return { kind: 'error', text: 'Сжатие не удалось: ' + t.slice(0, 180) };
+    compactFail = e && e.message ? e.message : String(e);
   }
-  // 2. Саммари в буфер обмена.
-  const summary = readLastSummary();
+
+  // 2. Саммари: свежий файл (только после успешной компакции) → checkpoint журнала.
+  let summary = freshCompaction ? readLastSummary() : '';
+  let src = freshCompaction ? 'компакции' : '';
+  if (!summary) {
+    const cp = lastCheckpointSummary(session);
+    if (cp) {
+      summary = cp;
+      src = 'checkpoint';
+    }
+  }
   if (summary.length === 0) {
-    return { kind: 'error', text: 'Саммари не найдено в ~\\.openharn\\last-compaction-summary.txt — переезд отменён.' };
+    const why = compactFail === 'compress-none'
+      ? 'сжимать нечего и checkpoint в журнале не найден'
+      : 'компакция не удалась: ' + compactFail.slice(0, 140);
+    return { kind: 'error', text: 'Саммари не собрано (' + why + '). Переезд отменён.' };
   }
+
+  // 3. Саммари в буфер обмена.
   const copied = await toClipboard(summary);
-  // 3. Новый чат.
+
+  // 4. Новый чат В ТОМ ЖЕ workspace — иначе UI его не показывает.
   let newId = '';
+  let cwd = '';
+  try { cwd = session && session.header ? session.header.cwd : ''; } catch (e) {}
   try {
-    const created = await (ctx.get('sessionController') || ctx.get('sessions')).create({});
+    const sc = ctx.get('sessionController') || ctx.get('sessions');
+    if (!sc) throw new Error('sessionController недоступен');
+    const target = {};
+    try {
+      const reg = ctx.get('workspaceRegistry');
+      if (reg && cwd) {
+        const ws = await reg.resolveByPath(cwd);
+        if (ws) target.workspaceId = ws.id;
+      }
+    } catch (e) {
+      // registry недоступен/путь не найден — ниже попробуем cwd
+    }
+    if (!target.workspaceId && cwd) target.cwd = cwd;
+    const created = await sc.create(target);
     newId = created && created.sessionId ? String(created.sessionId) : '';
   } catch (e) {
     // не критично: саммари уже в буфере, чат можно создать вручную
   }
+
+  // 5. Название нового чата (best effort).
+  let newTitle = '';
+  if (newId) {
+    try {
+      const old = currentTitle(session);
+      newTitle = 'Сжатый: ' + (old || 'чат');
+      const sc = ctx.get('sessionController') || ctx.get('sessions');
+      await sc.rename({ sessionId: newId, title: newTitle });
+    } catch (e) {
+      newTitle = '';
+      // сервис названия может быть не смонтирован — чат останется безымянным
+    }
+  }
+
   const parts = [];
-  parts.push('Сжато: ' + compacted + ' записей истории.');
+  if (freshCompaction) {
+    parts.push('Сжато: ' + compacted + ' записей истории.');
+  } else if (compactFail === 'compress-none') {
+    parts.push('Чат уже сжат — беру существующий checkpoint.');
+  } else {
+    parts.push('Компакция не удалась (' + compactFail.slice(0, 80) + ') — беру существующий checkpoint.');
+  }
   parts.push(copied
-    ? 'Саммари (' + Math.round(summary.length / 1000) + 'K символов) — в буфере обмена.'
+    ? 'Саммари (' + Math.round(summary.length / 1000) + 'K символов, из ' + src + ') — в буфере обмена.'
     : 'Саммари сохранено в ~\\.openharn\\last-compaction-summary.txt (буфер занять не удалось).');
   parts.push(newId
-    ? 'Новый чат создан (' + newId.slice(0, 18) + '…): открой его в списке и вставь саммари (Ctrl+V), затем продолжай работу.'
+    ? 'Новый чат создан в списке этого проекта' + (newTitle ? ' («' + newTitle + '»)' : '') + ' — открой его и вставь саммари (Ctrl+V). Если в списке не видно — F5.'
     : 'Новый чат не создался автоматически — создай вручную и вставь саммари (Ctrl+V).');
   return { kind: 'success', text: parts.join(' ') };
 }
@@ -94,11 +193,11 @@ export function apply(ctx) {
   const def = (n) => ({
     definitionId: CommandDefinitionId('openharn-command-moveon'),
     name: n,
-    description: 'Сжать контекст (бесплатно) и переехать: саммари уйдёт в буфер, создастся новый чат',
+    description: 'Сжать контекст (бесплатно) и переехать: саммари уйдёт в буфер, создастся видимый новый чат',
     handler,
   });
   const regLog = (m) => { try { fs.appendFileSync(path.join(os.homedir(), '.openharn', 'command-moveon.log'), new Date().toISOString() + ' ' + m + String.fromCharCode(10)); } catch (e) {} };
-  try { ctx.commands.register(def('moveon')); regLog('registered moveon'); }
+  try { ctx.commands.register(def('moveon')); regLog('registered moveon v2'); }
   catch (e) { regLog('register FAIL: ' + (e && e.message ? e.message : String(e))); }
 }
 
