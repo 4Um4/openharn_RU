@@ -1,0 +1,4 @@
+﻿- id: command-moveon
+  name: openharn-command-moveon
+  config:
+    enabled: true
