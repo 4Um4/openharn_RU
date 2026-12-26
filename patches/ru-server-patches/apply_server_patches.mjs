@@ -19,7 +19,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 
-const RES = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'OpenHarn', 'resources', 'app');
+// Путь до базы с node_modules можно переопределить (сборка: node_modules репо).
+const RES = process.env.OPENHARN_APP_DIR || path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'OpenHarn', 'resources', 'app');
 const NL = String.fromCharCode(10);
 
 const COMPACT_INDEX = path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-compaction-basic', 'lib', 'index.js');

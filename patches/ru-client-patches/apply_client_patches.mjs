@@ -20,7 +20,8 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 
 const APP = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'OpenHarn');
-const RES = path.join(APP, 'resources', 'app');
+// Путь до базы с node_modules можно переопределить (сборка: node_modules репо).
+const RES = process.env.OPENHARN_APP_DIR || path.join(APP, 'resources', 'app');
 
 const PATCHES = [
   {
