@@ -6,7 +6,7 @@
 
 $ErrorActionPreference = 'Continue'
 $REPO  = Split-Path $PSScriptRoot -Parent
-$staged = & git -C $REPO diff --cached --name-only --diff-filter=ACM
+$staged = & git -c core.quotepath=off -C $REPO diff --cached --name-only --diff-filter=ACM
 $fail = 0
 
 foreach ($f in $staged) {
@@ -39,7 +39,7 @@ foreach ($f in $staged) {
 }
 
 # Секреты в добавленных строках
-$diff = & git -C $REPO diff --cached -U0
+$diff = & git -c core.quotepath=off -C $REPO diff --cached -U0
 $secretPatterns = @(
     'sk-[A-Za-z0-9]{16,}',
     'gh[pousr]_[A-Za-z0-9]{20,}',
