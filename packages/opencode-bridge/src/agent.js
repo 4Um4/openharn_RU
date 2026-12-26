@@ -59,6 +59,8 @@ export class OpenCodeAgent {
   #status = "idle"
   #disposed = false
   #openForm = null
+  /* Индекс рабочего формата тела reply (перебор форматов: см. #answerOpenForm) */
+  #replyFormatIndex = -1
 
   /*RU: bridge-diag 27.12.2026: след доставки сообщений/форм в файл — dsh-логгер глотает warns, без этого не видно путь ответа на вопрос*/
   #diag(event, detail) {
@@ -530,20 +532,28 @@ export class OpenCodeAgent {
       }
     }
     this.#openForm = null
-    try {
-      await this.#client.replyForm(this.#ocSessionId, open.formID, { answer })
-      this.#diag("replyForm: ok", { formID: open.formID, answer })
-    } catch (error) {
-      // Единый запасной формат: если движок отверг тип (400), пробуем массив
-      // строк — multiselect-поля принимают только string[].
-      this.#diag("replyForm: failed, retrying as string[]", { formID: open.formID, error: String(error?.message ?? error).slice(0, 300), answer })
-      this.#log.warn(`question reply retry as multiselect for ${this.id}: ${error?.message ?? error}`)
-      const fallback = {}
-      for (const field of open.fields) fallback[field.key] = [String(answer[field.key] ?? text)]
-      await this.#client.replyForm(this.#ocSessionId, open.formID, { answer: fallback })
-      this.#diag("replyForm: fallback ok", { formID: open.formID, fallback })
+    // Форматы тела reply: документация обещает Record<string,Form.Value>, но живой
+    // движок 400-ит с путём ["answer"]["answer"] — перебираем кандидатов, рабочий
+    // формат запоминаем и используем первым в следующий раз.
+    const formats = [answer, { answer: { answer: text } }, { answer: text }, { answer: [text] }]
+    if (this.#replyFormatIndex > 0 && this.#replyFormatIndex < formats.length) {
+      formats.unshift(formats.splice(this.#replyFormatIndex, 1)[0])
     }
-    this.#log.info(`question answered for ${this.id} (form ${open.formID})`)
+    let lastError = "unknown"
+    for (let i = 0; i < formats.length; i++) {
+      try {
+        await this.#client.replyForm(this.#ocSessionId, open.formID, formats[i])
+        this.#replyFormatIndex = i
+        this.#diag("replyForm: ok", { formID: open.formID, formatIndex: i, body: formats[i] })
+        this.#log.info(`question answered for ${this.id} (form ${open.formID}, format #${i})`)
+        break
+      } catch (error) {
+        lastError = String(error?.message ?? error).slice(0, 300)
+        this.#diag("replyForm: rejected", { formID: open.formID, formatIndex: i, error: lastError, body: formats[i] })
+        this.#log.warn(`question reply format #${i} rejected for ${this.id}: ${lastError}`)
+      }
+    }
+    if (this.#replyFormatIndex < 0) throw new Error(`form reply rejected in all formats: ${lastError}`)
     // Ответ пользователя — в историю чата, как обычное сообщение.
     try {
       this.session.append("user/message", message, { surfaceOp: "append" })
