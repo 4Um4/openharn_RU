@@ -1,6 +1,0 @@
-# Слой патчей плагина openharn-wait-eta (чип оценки времени ожидания).
-# Вставляет серверную точку входа; вся работа (чип в чате) — на клиенте.
-# Путь абсолютный: папка плагина лежит вне node_modules.
-- insert:
-    - id: openharn-wait-eta
-      name: 'C:/Users/lipir/.openharn/plugins/openharn-wait-eta/index.js'

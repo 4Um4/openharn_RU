@@ -33,3 +33,7 @@ ekr/**/__pycache__/
 # Python-мусор где угодно (в т.ч. user-plugins)
 **/__pycache__/
 *.pyc
+
+# Локальные бэкапы (не в репо)
+**/*.bak-*
+*.bak
