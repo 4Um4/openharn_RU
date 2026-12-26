@@ -77,7 +77,7 @@
                 name: '@deepseek-ai/dsh-compaction-basic'
                 config:
                   summarizationProvider: plusvibe
-                  summarizationModel: plusvibe/glm-5.3-flash:free
+                  summarizationModel: glm-5.3-flash:free
 
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'

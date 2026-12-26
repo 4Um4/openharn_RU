@@ -152,6 +152,13 @@ if (Test-Path $convClient) {
     }
 } else { Fail "нет клиентского модуля conversation: $convClient" }
 
+Write-Host "`n[6в] Серверный RU-патч компакции" -ForegroundColor Cyan
+$cbIndex = "$APP\node_modules\@deepseek-ai\dsh-compaction-basic\lib\index.js"
+if (Test-Path $cbIndex) {
+    if (Select-String -Path $cbIndex -Pattern "compaction-text-only-2" -Quiet) { Ok "compaction-text-only применён (компакция работает с картинками)" }
+    else { Fail "compaction-text-only НЕ применён - в чатах с картинками компакция падает; лечит restore_openharn.ps1" }
+} else { Fail "нет файла компактора: $cbIndex" }
+
 # --- 7. Версии и сессии ---
 Write-Host "`n[7] Версии и сессии" -ForegroundColor Cyan
 $instVer = (Get-Content "$env:LOCALAPPDATA\Programs\OpenHarn\version" -ErrorAction SilentlyContinue | Out-String).Trim()

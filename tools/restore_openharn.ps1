@@ -148,6 +148,14 @@ try {
         $done.Add("клиентские RU-патчи") | Out-Null
     }
 
+    # 6б. Серверные RU-патчи (компакция: картинки вычищаются из суммаризации)
+    $serverPatches = "$REPO\patches\ru-server-patches\apply_server_patches.mjs"
+    if (Test-Path $serverPatches) {
+        & node $serverPatches
+        if ($LASTEXITCODE -ne 0) { throw "серверные RU-патчи не применились — смотри вывод выше" }
+        $done.Add("серверные RU-патчи") | Out-Null
+    }
+
     Write-Host "`n=== ИТОГ: выполнено шагов: $($done.Count) ===" -ForegroundColor Cyan
     $done | ForEach-Object { "  - $_" }
     Write-Host "Готово. Запусти OpenHarn, затем tools\check_openharn.ps1 — всё должно быть зелёным." -ForegroundColor Green
