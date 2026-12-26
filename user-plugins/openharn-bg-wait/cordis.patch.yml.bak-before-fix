@@ -1,0 +1,6 @@
+# Слой патчей плагина openharn-bg-wait (индикатор фоновой задачи).
+# Вставляет серверную точку входа; вся работа (чип в чате) — на клиенте.
+# Путь абсолютный: папка плагина лежит вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-bg-wait
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-bg-wait/index.js'

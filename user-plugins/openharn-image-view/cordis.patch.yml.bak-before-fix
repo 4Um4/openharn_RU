@@ -1,0 +1,7 @@
+# Слой патчей плагина openharn-image-view.
+# Вставляет серверную точку входа плагина в дерево cordis: она нужна загрузчику,
+# чтобы система клиентских модулей отдала браузеру client.js (карточку с картинкой).
+# Путь абсолютный: папка плагина может лежать вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-image-view
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-image-view/index.js'

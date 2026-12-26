@@ -1,0 +1,7 @@
+# Слой патчей плагина openharn-eye («глаз»).
+# Вставляет серверную точку входа: она объявляет Config-схему (форма настроек
+# на странице «Плагины») и сервис openharnEye, из которого мост читает модель.
+# Путь абсолютный: папка плагина лежит вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-eye
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-eye/index.js'

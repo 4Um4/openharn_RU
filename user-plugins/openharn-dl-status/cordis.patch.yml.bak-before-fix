@@ -1,0 +1,6 @@
+# Слой патчей плагина openharn-dl-status (индикатор фоновых загрузок).
+# Вставляет серверную точку входа; вся работа (полоса в чате) — на клиенте.
+# Путь абсолютный: папка плагина лежит вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-dl-status
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-dl-status/index.js'

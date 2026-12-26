@@ -1,0 +1,7 @@
+# Слой патчей плагина openharn-assistant-jump.
+# Вставляет серверную точку входа в дерево cordis: система клиентских модулей
+# отдаёт браузеру client.js (кнопку «стрелка вверх» в чате).
+# Путь абсолютный: папка плагина лежит вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-assistant-jump
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-assistant-jump/index.js'

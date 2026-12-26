@@ -1,0 +1,6 @@
+# Слой патчей плагина openharn-file-dock (карточка файлов + панель снизу).
+# Вставляет серверную точку входа; вся работа — на клиенте.
+# Путь абсолютный: папка плагина лежит вне node_modules (см. README.txt рядом).
+- insert:
+    - id: openharn-file-dock
+      name: 'C:/Users/lipir/.openharn/plugins/openharn-file-dock/index.js'

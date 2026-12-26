@@ -74,10 +74,6 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
-                config:
-                  summarizationProvider: plusvibe
-                  summarizationModel: glm-5.3-flash:free
-
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: tool-result-pruner
