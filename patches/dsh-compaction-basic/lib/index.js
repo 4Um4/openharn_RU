@@ -289,8 +289,8 @@ const CHECKPOINT_PREAMBLE = "This is an automatically generated checkpoint conde
 * @param signal - optional cancellation forwarded to the adapter.
 * @returns safe text-only summary blocks and the exact call envelope and output.
 */
-const CASCADE_CHAR_BUDGET = 2400000;
-const CASCADE_PART_CHARS = 1200000;
+const CASCADE_CHAR_BUDGET = 1200000;
+const CASCADE_PART_CHARS = 1000000;
 const CASCADE_PART_MAX_TOKENS = 8192;
 const CASCADE_MAX_DEPTH = 4;
 function cascadeEstimateChars(messages) {
@@ -333,7 +333,7 @@ async function cascadeCall(ctx, target, agent, signal, msgs, instruction, maxTok
 	const options = {
 		provider: target.provider,
 		model: target.model,
-		messages: [...msgs, { role: 'user', content: [{ type: 'text', text: instruction }] }],
+		/*RU: compaction-text-only 26.12.2026*/ messages: [...msgs.map(function(m){if(!Array.isArray(m.content))return m;var nc=m.content.filter(function(b){return b.type!=='image'});if(nc.length===0)nc=[{type:'text',text:'[изображение опущено при сжатии]'}];return Object.assign({},m,{content:nc})}), { role: "user", content: [{ type: "text", text: instruction }] }],
 		maxTokens,
 		sessionId: agent.session.id,
 		purpose: 'compaction',
@@ -374,6 +374,7 @@ async function cascadeSummarize(ctx, target, agent, signal, msgs, depth, maxToke
 async function summarizeWithLlmCascade(ctx, config, input, agent, signal, target) {
 	const cfg = { maxTokens: config.maxTokens };
 	const finalText = await cascadeSummarize(ctx, target, agent, signal, input.messages, 0);
+	/*RU: write-summary-cascade 26.12.2026*/ try { const f3 = process.getBuiltinModule("node:fs"); const p3 = process.getBuiltinModule("node:path"); const o3 = process.getBuiltinModule("node:os"); const d3 = p3.join(o3.homedir(), ".openharn"); f3.mkdirSync(d3, { recursive: true }); f3.writeFileSync(p3.join(d3, "last-compaction-summary.txt"), finalText, "utf8"); } catch (e3) {}
 	const summary = [{ type: 'text', text: finalText }];
 	return {
 		summary,
@@ -395,12 +396,12 @@ async function summarizeWithLlm(ctx, config, input, agent, signal) {
 		provider: agent.options.provider,
 		model: agent.options.model
 	} : void 0;
-	let target = configured ?? latest ?? agentTarget;
+	let target = configured ?? { provider: "plusvibe", model: "glm-5.3-flash:free" };/*RU: summarization-fallback 26.12.2026: only free GLM, never latest/agentTarget*/
 	if (target === void 0) throw new Error("no provider/model available for summarization: set both BasicCompactionConfig summarization fields, route one request, or set both AgentOptions fields");
-	if (target.model.endsWith(":mv")) target = { provider: target.provider, model: "z-ai/glm-5.3-flash" };
+	if (target.model.endsWith(":mv")) target = { provider: target.provider, model: "z-ai/glm-5.3-flash:mv" };
 	if (cascadeEstimateChars(input.messages) > CASCADE_CHAR_BUDGET) return await summarizeWithLlmCascade(ctx, config, input, agent, signal, target);
 	const assembler = new BlockAssembler();
-	const messages = [...input.messages, deepFreeze({
+	/*RU: compaction-text-only-2 26.12.2026*/ const messages = [...(input.messages.map(function(m){if(!Array.isArray(m.content))return m;var nc=m.content.filter(function(b){return b.type!=='image'});if(nc.length===0)nc=[{type:'text',text:'[изображение опущено при сжатии]'}];return Object.assign({},m,{content:nc})})), deepFreeze({
 		role: "user",
 		content: [{
 			type: "text",
@@ -423,7 +424,8 @@ async function summarizeWithLlm(ctx, config, input, agent, signal) {
 	if (error !== void 0) throw error;
 	const rawOutput = assembler.blocks();
 	const summary = summaryText(rawOutput);
-	if (!summary.some((block) => block.text.trim().length > 0)) throw new Error("summarization produced no text summary content");
+	if (!summary.some((block) => block.text.trim().length > 0)) { throw new Error("summarization produced no text summary content"); }
+/*RU: write-summary-file 26.12.2026*/ try { const f2 = process.getBuiltinModule("node:fs"); const p2 = process.getBuiltinModule("node:path"); const o2 = process.getBuiltinModule("node:os"); const d2 = p2.join(o2.homedir(), ".openharn"); f2.mkdirSync(d2, { recursive: true }); f2.writeFileSync(p2.join(d2, "last-compaction-summary.txt"), summary.map(b => b.text).join(String.fromCharCode(10)+String.fromCharCode(10)), "utf8"); } catch (e2) {}
 	return {
 		summary,
 		rawOutput,

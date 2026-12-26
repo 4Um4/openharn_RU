@@ -60,17 +60,14 @@ const PATCHES = [
     file: COMPACT_INDEX,
     anchor: 'if (!summary.some((block) => block.text.trim().length > 0)) throw new Error("summarization produced no text summary content");',
     replacement: 'if (!summary.some((block) => block.text.trim().length > 0)) { throw new Error("summarization produced no text summary content"); }' + NL +
-      '/*RU: write-summary-file 26.12.2026*/ try { const f2 = process.getBuiltinModule("node:fs"); const p2 = process.getBuiltinModule("node:path"); const o2 = process.getBuiltinModule("node:os"); const d2 = p2.join(o2.homedir(), ".openharn"); f2.mkdirSync(d2, { recursive: true }); f2.writeFileSync(p2.join(d2, "last-compaction-summary.txt"), summary.map(b => b.text).join(NL2()), "utf8"); } catch (e2) {}',
+      '/*RU: write-summary-file 26.12.2026*/ try { const f2 = process.getBuiltinModule("node:fs"); const p2 = process.getBuiltinModule("node:path"); const o2 = process.getBuiltinModule("node:os"); const d2 = p2.join(o2.homedir(), ".openharn"); f2.mkdirSync(d2, { recursive: true }); f2.writeFileSync(p2.join(d2, "last-compaction-summary.txt"), summary.map(b => b.text).join(String.fromCharCode(10)+String.fromCharCode(10)), "utf8"); } catch (e2) {}',
   },
 ];
 
 function stripImageFunctionNL() {
-  // функция-маппер; NL2 — глобальный хелпер ниже (объявлен рядом с заменой не нужен:
-  // использую fromCharCode прямо здесь, чтобы не менять сигнатуры)
+  // функция-маппер изображений для RU-патчей text-only (замены без backslash-escape)
   return "function(m){if(!Array.isArray(m.content))return m;var nc=m.content.filter(function(b){return b.type!=='image'});if(nc.length===0)nc=[{type:'text',text:'[изображение опущено при сжатии]'}];return Object.assign({},m,{content:nc})}";
 }
-
-function NL2() { return NL; }
 
 let problems = 0;
 for (const patch of PATCHES) {
