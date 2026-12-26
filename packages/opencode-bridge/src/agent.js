@@ -60,6 +60,19 @@ export class OpenCodeAgent {
   #disposed = false
   #openForm = null
 
+  /*RU: bridge-diag 27.12.2026: след доставки сообщений/форм в файл — dsh-логгер глотает warns, без этого не видно путь ответа на вопрос*/
+  #diag(event, detail) {
+    try {
+      const fs = process.getBuiltinModule("node:fs")
+      const path = process.getBuiltinModule("node:path")
+      const os = process.getBuiltinModule("node:os")
+      fs.appendFileSync(
+        path.join(os.homedir(), ".openharn", "bridge-debug.log"),
+        `${new Date().toISOString()} [${this.id}] ${event} ${typeof detail === "string" ? detail : JSON.stringify(detail ?? "")}\n`,
+      )
+    } catch { /* диагностика не должна ломать работу */ }
+  }
+
   constructor({ baseCtx, session, options, modelReader, inboxReader, config, client, log, links, onBound }) {
     this.#baseCtx = baseCtx
     this.#config = config
@@ -116,8 +129,10 @@ export class OpenCodeAgent {
     // В очередь не ставим — иначе дедлок (ход открыт, inbox подмешается
     // только после закрытия хода).
     if (this.#openForm !== null) {
+      this.#diag("answerOpenForm: intercept", { target, text: (message?.content ?? []).filter((b) => b?.type === "text").map((b) => b.text).join(" ").slice(0, 120) })
       void this.#answerOpenForm(message).catch((error) => {
         this.#log.warn(`question answer failed for ${this.id}: ${error?.stack ?? error}`)
+        this.#diag("answerOpenForm: failed", String(error?.message ?? error).slice(0, 300))
         // Ответ не прошёл — сообщение вернём в очередь, чтобы не потерять.
         this.inbox.append(target, message)
         if (wakeup) this.#wake()
@@ -126,6 +141,7 @@ export class OpenCodeAgent {
     }
     this.inbox.append(target, message)
     if (wakeup) this.#wake()
+    this.#diag("send: queued to bridge inbox", { target, openForm: this.#openForm !== null })
   }
 
   inject(message) {
@@ -239,10 +255,12 @@ export class OpenCodeAgent {
     // ответ через форму. Показываем вопрос в чате и ждём сообщение пользователя —
     // send() перехватит его и ответит формой (см. #answerOpenForm).
     if (type === "form.created") {
+      this.#diag("form.created", { formID: event?.data?.form?.id, kind: event?.data?.form?.metadata?.kind, sessionID: event?.data?.form?.sessionID, fields: (event?.data?.form?.fields ?? []).map((f) => ({ key: f?.key, type: f?.type })) })
       this.#onFormCreated(event?.data)
       return
     }
     if (type === "form.replied" || type === "form.cancelled") {
+      this.#diag(type, { id: event?.data?.id })
       if (this.#openForm !== null && event?.data?.id === this.#openForm.formID) this.#openForm = null
       return
     }
@@ -446,8 +464,14 @@ export class OpenCodeAgent {
    */
   #onFormCreated(data) {
     const form = data?.form
-    if (!form || form?.metadata?.kind !== "question") return
-    if (form.sessionID !== undefined && form.sessionID !== this.#ocSessionId) return
+    if (!form || form?.metadata?.kind !== "question") {
+      this.#diag("form.created filtered out", { hasForm: !!form, kind: form?.metadata?.kind })
+      return
+    }
+    if (form.sessionID !== undefined && form.sessionID !== this.#ocSessionId) {
+      this.#diag("form.created foreign session", { formSession: form.sessionID, mine: this.#ocSessionId })
+      return
+    }
     const fields = Array.isArray(form.fields) ? form.fields : []
     if (fields.length === 0) return
     this.#openForm = { formID: form.id, sessionID: form.sessionID ?? this.#ocSessionId, fields, key: fields[0]?.key }
@@ -508,13 +532,16 @@ export class OpenCodeAgent {
     this.#openForm = null
     try {
       await this.#client.replyForm(this.#ocSessionId, open.formID, { answer })
+      this.#diag("replyForm: ok", { formID: open.formID, answer })
     } catch (error) {
       // Единый запасной формат: если движок отверг тип (400), пробуем массив
       // строк — multiselect-поля принимают только string[].
+      this.#diag("replyForm: failed, retrying as string[]", { formID: open.formID, error: String(error?.message ?? error).slice(0, 300), answer })
       this.#log.warn(`question reply retry as multiselect for ${this.id}: ${error?.message ?? error}`)
       const fallback = {}
       for (const field of open.fields) fallback[field.key] = [String(answer[field.key] ?? text)]
       await this.#client.replyForm(this.#ocSessionId, open.formID, { answer: fallback })
+      this.#diag("replyForm: fallback ok", { formID: open.formID, fallback })
     }
     this.#log.info(`question answered for ${this.id} (form ${open.formID})`)
     // Ответ пользователя — в историю чата, как обычное сообщение.
