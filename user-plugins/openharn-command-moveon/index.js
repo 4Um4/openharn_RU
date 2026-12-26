@@ -178,12 +178,16 @@ async function moveon(ctx, invocation) {
 
   // 6. САМОЕ ГЛАВНОЕ: отправить саммари первым сообщением — ход агента создаст
   //    opencode-пару движка, без которой UI не показывает чат в списке.
+  //    NB: sc.prompt — Remote-обёртка: второй аргумент — AbortSignal (не source!),
+  //    source обёртка строит сама из requestId; null на месте сигнала даёт
+  //    «Cannot read properties of null (reading 'throwIfAborted')» (живой случай 19:23).
   let sent = false;
   let sendError = '';
   try {
+    const signal = invocation.signal || new AbortController().signal;
     const r = await sc.prompt(
       { sessionId: newId, requestId: randomUUID(), content: [{ type: 'text', text: summary }] },
-      null
+      signal
     );
     sent = !!(r && r.accepted);
   } catch (e) {
