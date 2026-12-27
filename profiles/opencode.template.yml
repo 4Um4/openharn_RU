@@ -27,12 +27,12 @@
         password: '{{PASSWORD}}'
         command: '{{COMMAND}}'
         directory: '{{DIRECTORY}}'
-        provider: opencode
-        model: big-pickle
+        provider: plusvibe
+        model: gpt-6-luna
         autoApprove: true
         streaming: true
 
 - id: agent-default-model
   config:
-    provider: opencode
-    model: big-pickle
+    provider: plusvibe
+    model: gpt-6-luna
