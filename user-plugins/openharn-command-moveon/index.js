@@ -26,9 +26,6 @@
  * aborted», тост не показывается).
  */
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand';
-// Статус-сообщения /moveon: UI рисует обычные assistant-сообщения всегда,
-// а карточку command/run в части чатов не показывает (проверено 27.12).
-import { createAssistantMessage } from '@deepseek-ai/dsh-llm';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -101,31 +98,11 @@ function toClipboard(text) {
   });
 }
 
-/** Видимый статус хода /moveon: обычное assistant-сообщение в чат.
- *  Зачем: command/run-карточка UI появляется не во всех чатах, Мастер не видит,
- *  идёт переезд или нет. Статус не критичен — ошибка append не валит команду. */
-function postStatus(session, text) {
-  if (!session) return;
-  try {
-    const message = createAssistantMessage({
-      content: [{ type: 'text', text }],
-      source: { provider: 'openharn', model: 'moveon' },
-    });
-    session.append('assistant/message', { message, stream: [] }, { surfaceOp: 'append' });
-  } catch (e) {
-    // декор: падать из-за невозможности показать статус нельзя
-  }
-}
-
 async function moveon(ctx, invocation) {
   if (invocation.signal && invocation.signal.aborted) {
     return { kind: 'error', text: 'Переезд отменён.' };
   }
   const session = invocation.agent ? invocation.agent.session : undefined;
-  // Статус ДО компакции: Мастер сразу видит, что команда пошла. Это сообщение
-  // потом затенит checkpoint компакции — останется след «Саммари готово».
-  postStatus(session, '🔄 /moveon запущен: сжимаю историю чата — это может занять несколько минут, не переключай чат.');
-
   // 1. Сжатие журнала. Отказ — не провал команды: дальше берём checkpoint.
   let freshCompaction = false;
   let compacted = 0;
@@ -156,12 +133,10 @@ async function moveon(ctx, invocation) {
     const why = compactFail === 'compress-none'
       ? 'сжимать нечего и checkpoint в журнале не найден'
       : 'компакция не удалась: ' + compactFail.slice(0, 140);
-    postStatus(session, '❌ /moveon остановлен: саммари не собрано (' + why + ').');
     return { kind: 'error', text: 'Саммари не собрано (' + why + '). Переезд отменён.' };
   }
 
   // 3. Саммари в буфер обмена (запасной путь для ручной вставки).
-  postStatus(session, '📝 Саммари готово (' + Math.round(summary.length / 1000) + 'K символов' + (src ? ', из ' + src : '') + ') — создаю новый чат…');
   const copied = await toClipboard(summary);
 
   // 4. Новый чат В ТОМ ЖЕ workspace — иначе UI его не показывает.
@@ -186,7 +161,6 @@ async function moveon(ctx, invocation) {
     const created = await sc.create(target);
     newId = created && created.sessionId ? String(created.sessionId) : '';
   } catch (e) {
-    postStatus(session, '❌ /moveon остановлен: новый чат не создался. Саммари оставлено в буфере обмена.');
     return { kind: 'error', text: 'Новый чат не создался (' + (e && e.message ? e.message : String(e)).slice(0, 140) + '). Саммари оставлено в буфере обмена.' };
   }
 
@@ -239,9 +213,7 @@ async function moveon(ctx, invocation) {
   } else {
     parts.push('Новый чат (' + newId.slice(0, 18) + '…) создан, но пока невидим в списке: открой его через поиск или нажми в нём первое сообщение. Саммари — в буфере (Ctrl+V).');
   }
-  const finalText = parts.join(' ');
-  postStatus(session, '✅ /moveon завершён: ' + finalText);
-  return { kind: 'success', text: finalText };
+  return { kind: 'success', text: parts.join(' ') };
 }
 
 export function apply(ctx) {
