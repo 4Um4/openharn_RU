@@ -76,6 +76,18 @@ const PATCHES = [
     anchor: 'const DEFAULT_BUSY_ENTER_BEHAVIOR=`queue`',
     replacement: 'const DEFAULT_BUSY_ENTER_BEHAVIOR=`steer`/*RU: busy-steer 26.12.2026: ответ на вопрос движка доходит сразу — мост перехватывает ввод и отвечает формой, без остановки хода*/',
   },
+  {
+    id: 'branch-after-commands',
+    // Ветвление (форк) блокировалось, если после последнего завершённого хода
+    // есть карточки команд (например, /moveon оставляет command-ноды).
+    // Форк идёт от seq хвоста хода и карточки после него не включает —
+    // блокировка избыточна. Убираем только ||hasLaterChatNode: блокировка
+    // «внутри хода после последнего текста были инструменты» сохраняется.
+    marker: 'RU: branch-after-commands',
+    file: path.join(RES, 'node_modules', '@deepseek-ai', 'dsh-client-ui-chat', 'lib', 'client.js'),
+    anchor: 'branchUnavailable:data.branchUnavailable||hasLaterChatNode',
+    replacement: 'branchUnavailable:data.branchUnavailable/*RU: branch-after-commands 29.12.2026: карточки команд (/moveon и др.) после хода не блокируют ветвление — форк идёт от seq хвоста*/',
+  },
 ];
 
 let problems = 0;

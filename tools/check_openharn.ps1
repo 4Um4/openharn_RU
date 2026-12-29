@@ -156,6 +156,15 @@ if (Test-Path $convClient) {
     }
 } else { Fail "нет клиентского модуля conversation: $convClient" }
 
+$chatClient = "$APP\node_modules\@deepseek-ai\dsh-client-ui-chat\lib\client.js"
+if (Test-Path $chatClient) {
+    if (Select-String -Path $chatClient -Pattern 'branch-after-commands' -Quiet) {
+        Ok "branch-after-commands применён (ветвление работает после команд)"
+    } else {
+        Fail "branch-after-commands НЕ применён — ветвление серое после команд; лечит apply_client_patches.mjs"
+    }
+} else { Fail "нет клиентского модуля chat: $chatClient" }
+
 Write-Host "`n[6в] Серверный RU-патч компакции" -ForegroundColor Cyan
 $cbIndex = "$APP\node_modules\@deepseek-ai\dsh-compaction-basic\lib\index.js"
 if (Test-Path $cbIndex) {
