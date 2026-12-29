@@ -108,16 +108,17 @@ window.__ModuleLoader__.load({
     }
 
     /** URL данных через маршрут-гейт (тот же приём, что у image-view/file-dock). */
-    function dataUrl() {
+    function fileUrl(absPath) {
       try {
         return new URL(
-          'api/file?path=' + encodeURIComponent(
-            'C:\\Users\\lipir\\.openharn\\ctx-tokens.json'
-          ) + '&v=' + Date.now(),
+          'api/file?path=' + encodeURIComponent(absPath) + '&v=' + Date.now(),
           document.baseURI
         ).href;
       } catch (e) { return null; }
     }
+    var CTX_FILE = 'C:\\Users\\lipir\\.openharn\\ctx-tokens.json';
+    /*RU: moveon-status-badge 29.12.2026: флаг хода /moveon (пишет команда moveon).*/
+    var MOVEON_FILE = 'C:\\Users\\lipir\\.openharn\\moveon-status.json';
 
     /**
      * Шкала: sessionId приходит в props (слот conversation.composer.dock
@@ -134,7 +135,7 @@ window.__ModuleLoader__.load({
         if (sid === null) return undefined;
         var stopped = false;
         var tick = function () {
-          var url = dataUrl();
+          var url = fileUrl(CTX_FILE);
           if (url === null) return;
           fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
             if (stopped || data === null) return;
@@ -153,6 +154,56 @@ window.__ModuleLoader__.load({
         var timer = window.setInterval(tick, 3000);
         return function () { stopped = true; window.clearInterval(timer); };
       }, [sid]);
+
+      /*RU: moveon-status-badge 29.12.2026: показываем ход /moveon независимо
+      от открытого чата — карточка команд в этом UI не рисуется (проверено),
+      а Мастер должен видеть, что переезд идёт. */
+      var mvSt = React.useState(null);
+      var mv = mvSt[0], setMv = mvSt[1];
+      React.useEffect(function () {
+        var stopped = false;
+        var tick = function () {
+          var url = fileUrl(MOVEON_FILE);
+          if (url === null) return;
+          fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+            if (!stopped) setMv(d);
+          }).catch(function () { /* файла ещё нет — тихо */ });
+        };
+        tick();
+        var timer = window.setInterval(tick, 2500);
+        return function () { stopped = true; window.clearInterval(timer); };
+      }, []);
+
+      var badge = null;
+      if (mv && mv.phase && mv.updatedAt) {
+        var age = Date.now() - mv.updatedAt;
+        var running = mv.phase !== 'done' && mv.phase !== 'error';
+        var fresh = running ? age < 15 * 60 * 1000 : age < 90 * 1000;
+        if (fresh) {
+          var el = mv.startedAt ? Math.max(0, Date.now() - mv.startedAt) : 0;
+          var elTxt = el >= 60000
+            ? Math.floor(el / 60000) + ' мин ' + Math.round((el % 60000) / 1000) + ' с'
+            : Math.round(el / 1000) + ' с';
+          var ph = { compact: 'сжимаю историю', summary: 'саммари готово', create: 'создаю чат', prompt: 'отправляю саммари', done: 'готово', error: 'ошибка' }[mv.phase] || mv.phase;
+          var icon = mv.phase === 'done' ? '✓' : mv.phase === 'error' ? '✗' : '⟳';
+          var badgeColor = mv.phase === 'done' ? '#4ade80' : mv.phase === 'error' ? '#ef4444' : '#facc15';
+          var kids = [icon + ' /moveon: ' + ph + (running ? ' — ' + elTxt : '')];
+          if (!running && mv.detail) kids.push(String(mv.detail).slice(0, 160));
+          badge = React.createElement('div', {
+            style: {
+              position: 'fixed',
+              right: pos.right + 'px',
+              bottom: (pos.bottom + TRACK_H + 10) + 'px',
+              maxWidth: 340, fontSize: 11, lineHeight: 1.35, textAlign: 'right',
+              color: badgeColor, zIndex: 7, pointerEvents: 'none',
+              textShadow: '0 1px 2px rgba(0,0,0,.65)', userSelect: 'none', whiteSpace: 'pre-line',
+            },
+            title: mv.detail || ''
+          }, kids.length === 1 ? kids[0] : kids.map(function (k, i) {
+            return React.createElement('div', { key: i, style: i === 0 ? null : { fontSize: 10, opacity: .85, color: 'var(--dsw-alias-label-secondary, #9aa0a6)' } }, k);
+          }));
+        }
+      }
 
       /** Перетаскивание: движение мышью двигает шкалу, отпускание сохраняет. */
       var onMouseDown = function (e) {
@@ -185,7 +236,7 @@ window.__ModuleLoader__.load({
         setPos(DEFAULT_POS);
       };
 
-      if (sid === null || cur.total === null) return null;
+      if (sid === null || cur.total === null) return badge;
 
       var pct = Math.max(2, Math.min(100, (cur.total / SCALE) * 100));
       var color = zoneColor(cur.total);
@@ -216,7 +267,7 @@ window.__ModuleLoader__.load({
         style: trackStyle, title: tip,
         onMouseDown: onMouseDown, onDoubleClick: onDoubleClick,
       }, React.createElement('div', { style: fill }), mark200, mark800);
-      return React.createElement(React.Fragment, null, bar, markLabel200, markLabel800, label);
+      return React.createElement(React.Fragment, null, bar, markLabel200, markLabel800, label, badge);
     }
 
     // ---------- Экспортируемый cordis-плагин ----------

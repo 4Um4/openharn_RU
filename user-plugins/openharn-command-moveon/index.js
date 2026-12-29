@@ -98,17 +98,35 @@ function toClipboard(text) {
   });
 }
 
+/*RU: moveon-status-flag 29.12.2026: видимый ход команды — сервер пишет флаг,
+ клиентский виджет ctx-meter показывает плашку. Журнал чата не трогаем
+ (урок 27–28.12: assistant/message вне шага агента портит журнал). */
+function writeStatus(phase, detail) {
+  try {
+    const d = path.join(os.homedir(), '.openharn');
+    fs.mkdirSync(d, { recursive: true });
+    const now = Date.now();
+    const f = path.join(d, 'moveon-status.json');
+    let startedAt = now;
+    try { startedAt = (JSON.parse(fs.readFileSync(f, 'utf8')) || {}).startedAt || now; } catch (e) {}
+    if (phase === 'compact') startedAt = now;
+    fs.writeFileSync(f, JSON.stringify({ phase, detail: detail || '', startedAt, updatedAt: now }), 'utf8');
+  } catch (e) { /* статус не критичен */ }
+}
+
 async function moveon(ctx, invocation) {
-  if (invocation.signal && invocation.signal.aborted) {
-    return { kind: 'error', text: 'Переезд отменён.' };
-  }
   const session = invocation.agent ? invocation.agent.session : undefined;
+  /*RU: signal-detach 29.12.2026: не слушаем invocation.signal — уход из чата
+  больше не абортирует команду, /moveon доводит переезд до конца. */
+  const signal = new AbortController().signal;
+  writeStatus('compact', 'сжимаю историю чата');
+
   // 1. Сжатие журнала. Отказ — не провал команды: дальше берём checkpoint.
   let freshCompaction = false;
   let compacted = 0;
   let compactFail = '';
   try {
-    const r = await ctx.compaction.compactNow(invocation.agent, invocation.signal, invocation.commandId);
+    const r = await ctx.compaction.compactNow(invocation.agent, signal, invocation.commandId);
     if (r === null) {
       compactFail = 'compress-none';
     } else {
@@ -133,11 +151,14 @@ async function moveon(ctx, invocation) {
     const why = compactFail === 'compress-none'
       ? 'сжимать нечего и checkpoint в журнале не найден'
       : 'компакция не удалась: ' + compactFail.slice(0, 140);
+    writeStatus('error', 'саммари не собрано: ' + why);
     return { kind: 'error', text: 'Саммари не собрано (' + why + '). Переезд отменён.' };
   }
 
   // 3. Саммари в буфер обмена (запасной путь для ручной вставки).
+  writeStatus('summary', 'саммари собрано (' + Math.round(summary.length / 1000) + 'K символов' + (src ? ', из ' + src : '') + ') — кладу в буфер');
   const copied = await toClipboard(summary);
+  writeStatus('create', 'создаю новый чат');
 
   // 4. Новый чат В ТОМ ЖЕ workspace — иначе UI его не показывает.
   let newId = '';
@@ -160,7 +181,9 @@ async function moveon(ctx, invocation) {
     if (!target.workspaceId && cwd) target.cwd = cwd;
     const created = await sc.create(target);
     newId = created && created.sessionId ? String(created.sessionId) : '';
+    writeStatus('prompt', 'новый чат создан — отправляю саммари первым сообщением');
   } catch (e) {
+    writeStatus('error', 'новый чат не создался. Саммари в буфере обмена.');
     return { kind: 'error', text: 'Новый чат не создался (' + (e && e.message ? e.message : String(e)).slice(0, 140) + '). Саммари оставлено в буфере обмена.' };
   }
 
@@ -183,7 +206,6 @@ async function moveon(ctx, invocation) {
   let sent = false;
   let sendError = '';
   try {
-    const signal = invocation.signal || new AbortController().signal;
     const r = await sc.prompt(
       { sessionId: newId, requestId: randomUUID(), content: [{ type: 'text', text: summary }] },
       signal
@@ -213,12 +235,13 @@ async function moveon(ctx, invocation) {
   } else {
     parts.push('Новый чат (' + newId.slice(0, 18) + '…) создан, но пока невидим в списке: открой его через поиск или нажми в нём первое сообщение. Саммари — в буфере (Ctrl+V).');
   }
-  return { kind: 'success', text: parts.join(' ') };
+  const finalText = parts.join(' ');
+  writeStatus('done', finalText);
+  return { kind: 'success', text: finalText };
 }
 
 export function apply(ctx) {
-  const handler = (invocation) => moveon(ctx, invocation);
-  const def = (n) => ({
+  const handler = (invocation) => moveon(ctx, invocation);  const def = (n) => ({
     definitionId: CommandDefinitionId('openharn-command-moveon'),
     name: n,
     description: 'Сжать контекст (бесплатно) и переехать: саммари само отправится в новый видимый чат',

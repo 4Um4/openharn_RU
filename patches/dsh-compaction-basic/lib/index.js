@@ -349,6 +349,32 @@ async function cascadeCallRetry(ctx, target, agent, signal, msgs, instruction, m
 	}
 	throw new Error('cascade part failed (' + label + '): ' + String(lastErr));
 }
+/*RU: cascade-part-retry 29.12.2026: провайдер режет free-канал до 400k токенов
+ независимо от заявленного окна — часть в ~160k токенов отвергается отказом
+ «не помещается в контекстное окно». Лечим самоисцелением: при таком отказе
+ часть делится пополам, половины суммируются, их сводки собираются в итог. */
+function cascadePartInstruction(label) {
+	return 'You are condensing PART ' + label + ' of a long conversation that is being compacted in stages. Produce a dense structured summary of THIS PART ONLY: key requests and intent, decisions, exact file paths, commands, errors and fixes, results. Keep exact identifiers, paths and numbers. Write terse engineering prose, max 1200 words. Output only the summary.';
+}
+function isContextWindowError(e) {
+	return /context_length_exceeded|контекстное окно|context length/i.test(String(e));
+}
+async function cascadePartRetry(ctx, target, agent, signal, msgs, maxTokens, label) {
+	try {
+		return await cascadeCallRetry(ctx, target, agent, signal, msgs, cascadePartInstruction(label), maxTokens, label);
+	} catch (e) {
+		if (!isContextWindowError(e)) throw e;
+		const half = Math.max(cascadeEstimateChars(msgs) / 2, 40000);
+		const sub = cascadeSplitParts(msgs, half);
+		if (sub.length <= 1) throw e; /* делить больше нечем — честный отказ */
+		const subs = [];
+		for (let k = 0; k < sub.length; k++) {
+			subs.push(await cascadePartRetry(ctx, target, agent, signal, sub[k], maxTokens, label + '.' + (k + 1)));
+		}
+		const sums = subs.map((t, k) => ({ role: 'user', content: [{ type: 'text', text: 'PART ' + (k + 1) + '/' + subs.length + ' SUMMARY:\n' + t }] }));
+		return await cascadeCallRetry(ctx, target, agent, signal, sums, cascadePartInstruction(label + '.merge'), maxTokens, label + '.merge');
+	}
+}
 async function cascadeSummarize(ctx, target, agent, signal, msgs, depth, maxTokens) {
 	if (depth > CASCADE_MAX_DEPTH) throw new Error('cascade depth exceeded');
 	const parts = cascadeSplitParts(msgs, CASCADE_PART_CHARS);
@@ -360,8 +386,7 @@ async function cascadeSummarize(ctx, target, agent, signal, msgs, depth, maxToke
 		if (est > CASCADE_CHAR_BUDGET) {
 			txt = await cascadeSummarize(ctx, target, agent, signal, parts[i], depth + 1, maxTokens);
 		} else {
-			const instr = 'You are condensing PART ' + (i + 1) + ' of ' + parts.length + ' of a long conversation that is being compacted in stages. Produce a dense structured summary of THIS PART ONLY: key requests and intent, decisions, exact file paths, commands, errors and fixes, results. Keep exact identifiers, paths and numbers. Write terse engineering prose, max 1200 words. Output only the summary.';
-			txt = await cascadeCallRetry(ctx, target, agent, signal, parts[i], instr, CASCADE_PART_MAX_TOKENS, 'part ' + (i + 1) + '/' + parts.length);
+			txt = await cascadePartRetry(ctx, target, agent, signal, parts[i], CASCADE_PART_MAX_TOKENS, 'part ' + (i + 1) + '/' + parts.length);
 		}
 		sums.push({ role: 'user', content: [{ type: 'text', text: 'PART ' + (i + 1) + '/' + parts.length + ' SUMMARY:\n' + txt }] });
 	}
@@ -419,9 +444,20 @@ async function summarizeWithLlm(ctx, config, input, agent, signal) {
 		purpose: "compaction",
 		...signal === void 0 ? {} : { signal }
 	};
-	for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk);
+	try {
+		for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk);
+	} catch (e) {
+		/*RU: direct-fallback-cascade 29.12.2026: провайдер режет free-канал до 400k
+		токенов — история до 1.2M символов не влезает целиком; уходим на каскад*/
+		if (isContextWindowError(e)) return await summarizeWithLlmCascade(ctx, config, input, agent, signal, target);
+		throw e;
+	}
 	const error = finishError(assembler.finish);
-	if (error !== void 0) throw error;
+	if (error !== void 0) {
+		/*RU: direct-fallback-cascade 29.12.2026: тот же отказ приходит как finish.kind=error*/
+		if (isContextWindowError(error)) return await summarizeWithLlmCascade(ctx, config, input, agent, signal, target);
+		throw error;
+	}
 	const rawOutput = assembler.blocks();
 	const summary = summaryText(rawOutput);
 	if (!summary.some((block) => block.text.trim().length > 0)) { throw new Error("summarization produced no text summary content"); }
@@ -594,9 +630,7 @@ async function compactSurfaceRegion(dependencies, session, start, end, agent, op
 			try {
 				session.append("compaction/end", {
 					...lifecycle,
-					error: errorChain(error),
-					/*RU: compaction-error-stack 26.12.2026: стек ошибки в журнал — иначе краш вида null.length не локализуется*/
-					...error instanceof Error && error.stack ? { errorStack: String(error.stack).slice(0, 2400) } : {}
+					error: errorChain(error)
 				});
 				closed = true;
 			} catch (closeError) {
