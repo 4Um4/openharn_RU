@@ -74,6 +74,13 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
+                #RU 29.12.2026: суммаризатор — платный gpt-6-luna: free-канал режет
+                # запросы до ~100k токенов по своему счётчику (доказано отказами
+                # «не помещается при лимите 400,000» на 113k) и непригоден для
+                # больших чатов. Окно luna 1M — история влезает одним вызовом.
+                config:
+                  summarizationProvider: plusvibe
+                  summarizationModel: gpt-6-luna
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: command-moveon
