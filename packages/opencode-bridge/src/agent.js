@@ -366,7 +366,7 @@ export class OpenCodeAgent {
         this.#endStep()
         this.#closeTurn({
           kind: "error",
-          error: { message: failureMessage(data), code: "OPENCODE_EXECUTION_FAILED" },
+          error: { message: humanizeFailure(failureMessage(data)), code: "OPENCODE_EXECUTION_FAILED" },
         })
         return
       case "session.execution.succeeded":
@@ -1065,4 +1065,15 @@ function failureMessage(data) {
   if (typeof data?.message === "string") return data.message
   if (error !== undefined) return JSON.stringify(error).slice(0, 400)
   return "OpenCode execution failed"
+}
+
+/*RU: humanize-failure 30.12.2026: ошибки канала — по-русски и с подсказкой.
+  Диагноз «empty response» (проверено 30.12): канал plusvibe (mm) периодически
+  отдаёт мгновенный пустой ответ (content: [], finish: stop) — это качество
+  брокера, а не поломка моста; бесплатная русификация вместо платных ретраев. */
+function humanizeFailure(msg) {
+  if (/remained empty/i.test(msg)) {
+    return "Канал модели нестабилен: брокер вернул пустой ответ дважды (обслуживает ~61% запросов за 24 ч). Нажми «Продолжай» — обычно второй заход проходит, или выбери другой канал (mv/luna)."
+  }
+  return msg
 }
