@@ -75,6 +75,17 @@
               low: low
               medium: medium
               high: high
+          - id: z-ai/glm-5.3-flash:mm
+            name: Без картинок mm ₽1,80
+            contextWindow: 1000000
+            maxTokens: 128000
+            input:
+              - text
+            reasoningEfforts:
+              off: null
+              low: none
+              medium: high
+              high: high
           - id: z-ai/glm-5.3-flash:purple
             name: Без картинок purple ₽1,34
             contextWindow: 1000000
