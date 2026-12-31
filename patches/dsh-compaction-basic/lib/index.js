@@ -291,7 +291,7 @@ const CHECKPOINT_PREAMBLE = "This is an automatically generated checkpoint conde
 */
 const CASCADE_CHAR_BUDGET = 1200000;
 const CASCADE_PART_CHARS = 1000000;
-const CASCADE_PART_MAX_TOKENS = 8192;
+const CASCADE_PART_MAX_TOKENS = 32768; /*RU 31.12.2026: было 8192 — luna с reasoning не укладывалась, «truncated at the token cap» ронял компакцию*/
 const CASCADE_MAX_DEPTH = 4;
 function cascadeEstimateChars(messages) {
 	let n = 0;
@@ -359,11 +359,16 @@ function cascadePartInstruction(label) {
 function isContextWindowError(e) {
 	return /context_length_exceeded|контекстное окно|context length/i.test(String(e));
 }
+/*RU 31.12.2026: token cap — «вывод части не влез в лимит»; деление части
+ пополам уменьшает и вход, и ожидаемый вывод — тем же механизмом самоисцеления. */
+function isRetryableCascadeError(e) {
+	return isContextWindowError(e) || /truncated at the token cap/i.test(String(e));
+}
 async function cascadePartRetry(ctx, target, agent, signal, msgs, maxTokens, label) {
 	try {
 		return await cascadeCallRetry(ctx, target, agent, signal, msgs, cascadePartInstruction(label), maxTokens, label);
 	} catch (e) {
-		if (!isContextWindowError(e)) throw e;
+		if (!isRetryableCascadeError(e)) throw e;
 		const half = Math.max(cascadeEstimateChars(msgs) / 2, 40000);
 		const sub = cascadeSplitParts(msgs, half);
 		if (sub.length <= 1) throw e; /* делить больше нечем — честный отказ */

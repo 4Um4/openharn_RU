@@ -138,11 +138,11 @@ function autoDoneLoad() {
   return d && typeof d === 'object' && d.sessions ? d.sessions : {}
 }
 
-function autoDoneMark(sessionId) {
+function autoDoneMark(sessionId, result) {
   try {
     const d = readJsonSafe(AUTO_DONE_FILE()) || { sessions: {} }
     if (!d.sessions || typeof d.sessions !== 'object') d.sessions = {}
-    d.sessions[sessionId] = Date.now()
+    d.sessions[sessionId] = { at: Date.now(), result: result || 'success' }
     fs.writeFileSync(AUTO_DONE_FILE(), JSON.stringify(d), 'utf8')
   } catch (e) { /* не критично */ }
 }
@@ -166,14 +166,19 @@ async function maybeAutoMoveon(ctx) {
     autoRunning = true
     try {
       writeStatus('compact', 'авто-сжатие: порог ' + Math.round(s.total / 1000) + 'k токенов достигнут')
-      const result = await moveon(ctx, {
-        agent,
-        signal: new AbortController().signal,
-        commandId: 'auto-' + randomUUID(),
-      })
-      if (result && result.kind === 'success') autoDoneMark(sid)
-    } catch (e) {
-      // авто-режим не должен ничем падать
+      /*RU 31.12: помечаем done при ЛЮБОМ исходе (урок 31.12: при ошибке компакции
+      без метки авто-режим повторял попытку каждые 15 с и жёг платные токены).
+      Повторить вручную всегда можно обычным /moveon. */
+      try {
+        const result = await moveon(ctx, {
+          agent,
+          signal: new AbortController().signal,
+          commandId: 'auto-' + randomUUID(),
+        })
+        autoDoneMark(sid, result && result.kind === 'success' ? 'success' : 'failed')
+      } catch (e) {
+        autoDoneMark(sid, 'failed')
+      }
     } finally {
       autoRunning = false
     }
