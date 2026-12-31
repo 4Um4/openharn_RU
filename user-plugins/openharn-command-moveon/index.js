@@ -114,6 +114,73 @@ function writeStatus(phase, detail) {
   } catch (e) { /* статус не критичен */ }
 }
 
+/*RU: auto-moveon 31.12.2026: авто-компакция на пороге (по примеру auto-compact
+ у ChatGPT/Codex и авто-/compact у Claude Code): moveon сам проверяет
+ фактический платимый контекст (ctx-tokens.json от ctx-meter) и запускает
+ переезд, когда ход спокоен. Предохранители от зацикливания:
+  - только dsh-ключи сессий (session-*, не движковые ses_*);
+  - ход должен быть не running;
+  - персистентный done-файл: переезжавшая сессия больше не сжимается сама
+    (её контекст после переезда не уменьшается — иначе вечный конвейер чатов);
+  - ручной /moveon не ограничен ничем. */
+const AUTO_THRESHOLD = 340000
+const AUTO_CHECK_MS = 15000
+let autoTimer = null
+let autoRunning = false
+const AUTO_DONE_FILE = () => path.join(os.homedir(), '.openharn', 'auto-moveon-done.json')
+
+function readJsonSafe(f) {
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch (e) { return null }
+}
+
+function autoDoneLoad() {
+  const d = readJsonSafe(AUTO_DONE_FILE())
+  return d && typeof d === 'object' && d.sessions ? d.sessions : {}
+}
+
+function autoDoneMark(sessionId) {
+  try {
+    const d = readJsonSafe(AUTO_DONE_FILE()) || { sessions: {} }
+    if (!d.sessions || typeof d.sessions !== 'object') d.sessions = {}
+    d.sessions[sessionId] = Date.now()
+    fs.writeFileSync(AUTO_DONE_FILE(), JSON.stringify(d), 'utf8')
+  } catch (e) { /* не критично */ }
+}
+
+async function maybeAutoMoveon(ctx) {
+  if (autoRunning) return
+  const data = readJsonSafe(path.join(os.homedir(), '.openharn', 'ctx-tokens.json'))
+  const sessions = data && data.sessions
+  if (!sessions) return
+  const done = autoDoneLoad()
+  let agents = null
+  try { agents = ctx.get('agents') } catch (e) {}
+  for (const [sid, s] of Object.entries(sessions)) {
+    if (!sid.startsWith('session-')) continue           // движковые ses_* — дубли тех же чатов
+    if (!s || typeof s.total !== 'number' || s.total < AUTO_THRESHOLD) continue
+    if (done[sid]) continue                              // уже переезжал сам
+    let agent = null
+    try { agent = agents && agents.get ? agents.get(sid) : null } catch (e) {}
+    if (!agent || !agent.session) continue               // холодная сессия — не наша
+    if (agent.status === 'running') continue             // живой ход — не трогаем
+    autoRunning = true
+    try {
+      writeStatus('compact', 'авто-сжатие: порог ' + Math.round(s.total / 1000) + 'k токенов достигнут')
+      const result = await moveon(ctx, {
+        agent,
+        signal: new AbortController().signal,
+        commandId: 'auto-' + randomUUID(),
+      })
+      if (result && result.kind === 'success') autoDoneMark(sid)
+    } catch (e) {
+      // авто-режим не должен ничем падать
+    } finally {
+      autoRunning = false
+    }
+    return                                               // одна сессия за проход
+  }
+}
+
 async function moveon(ctx, invocation) {
   const session = invocation.agent ? invocation.agent.session : undefined;
   /*RU: signal-detach 29.12.2026: не слушаем invocation.signal — уход из чата
@@ -241,7 +308,8 @@ async function moveon(ctx, invocation) {
 }
 
 export function apply(ctx) {
-  const handler = (invocation) => moveon(ctx, invocation);  const def = (n) => ({
+  const handler = (invocation) => moveon(ctx, invocation);
+  const def = (n) => ({
     definitionId: CommandDefinitionId('openharn-command-moveon'),
     name: n,
     description: 'Сжать контекст (бесплатно) и переехать: саммари само отправится в новый видимый чат',
@@ -250,6 +318,16 @@ export function apply(ctx) {
   const regLog = (m) => { try { fs.appendFileSync(path.join(os.homedir(), '.openharn', 'command-moveon.log'), new Date().toISOString() + ' ' + m + String.fromCharCode(10)); } catch (e) {} };
   try { ctx.commands.register(def('moveon')); regLog('registered moveon v3'); }
   catch (e) { regLog('register FAIL: ' + (e && e.message ? e.message : String(e))); }
+  /*RU: авто-компакция: порог 340k, проверка каждые 15 с, ход должен быть спокоен */
+  try {
+    if (autoTimer === null) {
+      autoTimer = setInterval(() => { maybeAutoMoveon(ctx).catch(() => {}) }, AUTO_CHECK_MS);
+      if (typeof autoTimer.unref === 'function') autoTimer.unref();
+      regLog('auto-moveon timer on: threshold ' + AUTO_THRESHOLD + ', every ' + AUTO_CHECK_MS + 'ms');
+    }
+  } catch (e) {
+    regLog('auto-moveon timer FAIL: ' + (e && e.message ? e.message : String(e)));
+  }
 }
 
 export { name, inject };
